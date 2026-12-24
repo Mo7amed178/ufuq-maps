@@ -393,6 +393,27 @@ class SettingsPanel(
             .apply { topMargin = dp(44f); rightMargin = dp(12f) })
         root.addView(screen, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         menuButton.setOnClickListener { if (isOpen) hide() else show() }
+        // The app draws behind the system bars, so Android doesn't shrink it for the keyboard: end the page above it.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(screen) { _, insets ->
+            val keyboard = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+            if (screen.paddingBottom != keyboard) {
+                screen.setPadding(0, 0, 0, keyboard)
+                if (keyboard > 0) showTypingCard()
+            }
+            insets
+        }
+    }
+
+    /** Scrolls so that the whole card being typed in is in view, with its button. */
+    private fun showTypingCard() = scroll.post {
+        val card = screen.findFocus()?.parent as? View ?: return@post
+        card.requestRectangleOnScreen(android.graphics.Rect(0, 0, card.width, card.height), false)
+    }
+
+    private fun hideKeyboard() {
+        val typing = screen.findFocus() ?: return
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(typing.windowToken, 0)
+        typing.clearFocus()
     }
 
     val isOpen get() = screen.visibility == View.VISIBLE
@@ -401,7 +422,7 @@ class SettingsPanel(
     var onHidden: () -> Unit = {}
     var onShown: () -> Unit = {}
 
-    fun hide() { screen.visibility = View.GONE; onHidden() }
+    fun hide() { hideKeyboard(); screen.visibility = View.GONE; onHidden() }
 
     /** Back arrow or the phone's Back: a page goes to the Settings list, the list closes Settings. */
     fun back() { if (page != Page.HOME) open(Page.HOME) else hide() }
@@ -423,6 +444,7 @@ class SettingsPanel(
     }
 
     private fun open(p: Page) {
+        hideKeyboard()
         page = p; changingKey = false
         heading.text = p.title
         back.text = if (p == Page.HOME) "✕" else "‹"
@@ -660,7 +682,7 @@ class SettingsPanel(
         }
         val result = line("", 14f, RED).apply { visibility = View.GONE }
         val save = smallButton("Check & save", BLUE) {}
-        fun say(text: String) { result.text = text; result.visibility = View.VISIBLE }
+        fun say(text: String) { result.text = text; result.visibility = View.VISIBLE; showTypingCard() }
         fun check() {
             val key = field.text.toString().filterNot { it.isWhitespace() }
             if (key.isEmpty()) return say("Paste your key first.")
@@ -678,8 +700,7 @@ class SettingsPanel(
                             TomTomKey.problem = answer.takeIf { it == TomTomKey.Answer.LIMIT }
                             settings.tomtomKey = key
                             changingKey = false
-                            context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                                .hideSoftInputFromWindow(field.windowToken, 0)
+                            hideKeyboard()
                             onChange(); rebuild()
                             android.widget.Toast.makeText(context, "Live traffic is on", android.widget.Toast.LENGTH_SHORT).show()
                         }
