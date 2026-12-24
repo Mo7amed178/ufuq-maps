@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Driving arrow for the Day map look: same as ic_drive_arrow, with a dark outline so it shows on white roads. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#0B7C8A"
+        android:pathData="M24,8 L42,42 L24,35.5 L6,42 Z" />
+    <path android:fillColor="#2EC9DB"
+        android:strokeColor="#0B4F59" android:strokeWidth="2.2" android:strokeLineJoin="round"
+        android:pathData="M24,4 L41.5,38.5 L24,32 L6.5,38.5 Z" />
+</vector>

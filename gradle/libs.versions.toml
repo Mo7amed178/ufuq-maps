@@ -1,0 +1,20 @@
+[versions]
+agp = "9.2.1"
+coreKtx = "1.19.0"
+activity = "1.13.0"
+maplibre = "13.8.0"
+playServicesLocation = "21.3.0"
+carApp = "1.7.0"
+work = "2.11.2"
+
+[libraries]
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-activity = { group = "androidx.activity", name = "activity-ktx", version.ref = "activity" }
+maplibre-android = { group = "org.maplibre.gl", name = "android-sdk", version.ref = "maplibre" }
+play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
+androidx-car-app = { group = "androidx.car.app", name = "app", version.ref = "carApp" }
+
+androidx-work = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }

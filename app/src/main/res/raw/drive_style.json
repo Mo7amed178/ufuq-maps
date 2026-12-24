@@ -1,0 +1,1467 @@
+{
+ "version": 8,
+ "name": "Ufuq Night",
+ "glyphs": "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf",
+ "sources": {
+  "osm": {
+   "type": "vector",
+   "url": "{{PMTILES_URL}}",
+   "attribution": "© OpenStreetMap contributors"
+  },
+  "my-edits": {
+   "type": "geojson",
+   "data": {
+    "type": "FeatureCollection",
+    "features": []
+   }
+  }
+ },
+ "layers": [
+  {
+   "id": "background",
+   "type": "background",
+   "paint": {
+    "background-color": "#1b1f24"
+   }
+  },
+  {
+   "id": "landuse-park",
+   "type": "fill",
+   "source": "osm",
+   "source-layer": "landuse",
+   "filter": [
+    "==",
+    [
+     "get",
+     "leisure"
+    ],
+    "park"
+   ],
+   "paint": {
+    "fill-color": "#1f2d22"
+   }
+  },
+  {
+   "id": "water",
+   "type": "fill",
+   "source": "osm",
+   "source-layer": "water",
+   "paint": {
+    "fill-color": "#0f2a3d"
+   }
+  },
+  {
+   "id": "buildings-flat",
+   "type": "fill",
+   "source": "osm",
+   "source-layer": "buildings",
+   "maxzoom": 15,
+   "paint": {
+    "fill-color": "#262b31",
+    "fill-outline-color": "#30363d"
+   }
+  },
+  {
+   "id": "roads-casing",
+   "type": "line",
+   "source": "osm",
+   "source-layer": "roads",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#0d0f12",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     8,
+     [
+      "match",
+      [
+       "get",
+       "highway"
+      ],
+      [
+       "motorway",
+       "trunk"
+      ],
+      3,
+      1.5
+     ],
+     18,
+     [
+      "match",
+      [
+       "get",
+       "highway"
+      ],
+      [
+       "motorway",
+       "trunk"
+      ],
+      30,
+      [
+       "primary",
+       "secondary"
+      ],
+      24,
+      16
+     ]
+    ]
+   }
+  },
+  {
+   "id": "my-edits-casing",
+   "type": "line",
+   "source": "my-edits",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#0d0f12",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     8,
+     [
+      "match",
+      [
+       "get",
+       "highway"
+      ],
+      [
+       "motorway",
+       "trunk"
+      ],
+      3,
+      1.5
+     ],
+     18,
+     [
+      "match",
+      [
+       "get",
+       "highway"
+      ],
+      [
+       "motorway",
+       "trunk"
+      ],
+      30,
+      [
+       "primary",
+       "secondary"
+      ],
+      24,
+      16
+     ]
+    ]
+   },
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "geometry-type"
+     ],
+     "LineString"
+    ],
+    [
+     "!=",
+     [
+      "get",
+      "highway"
+     ],
+     "construction"
+    ]
+   ]
+  },
+  {
+   "id": "roads",
+   "type": "line",
+   "source": "osm",
+   "source-layer": "roads",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": [
+     "match",
+     [
+      "get",
+      "highway"
+     ],
+     [
+      "motorway",
+      "motorway_link",
+      "trunk",
+      "trunk_link"
+     ],
+     "#cfd4da",
+     [
+      "primary",
+      "primary_link"
+     ],
+     "#a9b1ba",
+     [
+      "secondary",
+      "secondary_link",
+      "tertiary",
+      "tertiary_link"
+     ],
+     "#848d97",
+     "#5c646d"
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     8,
+     [
+      "match",
+      [
+       "get",
+       "highway"
+      ],
+      [
+       "motorway",
+       "trunk"
+      ],
+      2,
+      1
+     ],
+     18,
+     [
+      "match",
+      [
+       "get",
+       "highway"
+      ],
+      [
+       "motorway",
+       "trunk"
+      ],
+      26,
+      [
+       "primary",
+       "secondary"
+      ],
+      20,
+      13
+     ]
+    ]
+   }
+  },
+  {
+   "id": "my-edits-roads",
+   "type": "line",
+   "source": "my-edits",
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "geometry-type"
+     ],
+     "LineString"
+    ],
+    [
+     "!=",
+     [
+      "get",
+      "highway"
+     ],
+     "construction"
+    ]
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": [
+     "match",
+     [
+      "get",
+      "highway"
+     ],
+     [
+      "motorway",
+      "motorway_link",
+      "trunk",
+      "trunk_link"
+     ],
+     "#cfd4da",
+     [
+      "primary",
+      "primary_link"
+     ],
+     "#a9b1ba",
+     [
+      "secondary",
+      "secondary_link",
+      "tertiary",
+      "tertiary_link"
+     ],
+     "#848d97",
+     "#5c646d"
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     8,
+     [
+      "match",
+      [
+       "get",
+       "highway"
+      ],
+      [
+       "motorway",
+       "trunk"
+      ],
+      2,
+      1
+     ],
+     18,
+     [
+      "match",
+      [
+       "get",
+       "highway"
+      ],
+      [
+       "motorway",
+       "trunk"
+      ],
+      26,
+      [
+       "primary",
+       "secondary"
+      ],
+      20,
+      13
+     ]
+    ]
+   }
+  },
+  {
+   "id": "construction",
+   "type": "line",
+   "source": "osm",
+   "source-layer": "construction",
+   "filter": [
+    "!",
+    [
+     "in",
+     [
+      "coalesce",
+      [
+       "get",
+       "construction"
+      ],
+      ""
+     ],
+     [
+      "literal",
+      [
+       "footway",
+       "path",
+       "cycleway",
+       "pedestrian",
+       "steps",
+       "track",
+       "bridleway",
+       "corridor"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#ffffff",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     2,
+     14,
+     5,
+     18,
+     15
+    ]
+   }
+  },
+  {
+   "id": "construction-stripes",
+   "type": "line",
+   "source": "osm",
+   "source-layer": "construction",
+   "filter": [
+    "!",
+    [
+     "in",
+     [
+      "coalesce",
+      [
+       "get",
+       "construction"
+      ],
+      ""
+     ],
+     [
+      "literal",
+      [
+       "footway",
+       "path",
+       "cycleway",
+       "pedestrian",
+       "steps",
+       "track",
+       "bridleway",
+       "corridor"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#F26A1B",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     2,
+     14,
+     5,
+     18,
+     15
+    ],
+    "line-dasharray": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "id": "my-edits-construction",
+   "type": "line",
+   "source": "my-edits",
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "geometry-type"
+     ],
+     "LineString"
+    ],
+    [
+     "==",
+     [
+      "get",
+      "highway"
+     ],
+     "construction"
+    ],
+    [
+     "!",
+     [
+      "in",
+      [
+       "coalesce",
+       [
+        "get",
+        "construction"
+       ],
+       ""
+      ],
+      [
+       "literal",
+       [
+        "footway",
+        "path",
+        "cycleway",
+        "pedestrian",
+        "steps",
+        "track",
+        "bridleway",
+        "corridor"
+       ]
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#ffffff",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     2,
+     14,
+     5,
+     18,
+     15
+    ]
+   }
+  },
+  {
+   "id": "my-edits-construction-stripes",
+   "type": "line",
+   "source": "my-edits",
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "geometry-type"
+     ],
+     "LineString"
+    ],
+    [
+     "==",
+     [
+      "get",
+      "highway"
+     ],
+     "construction"
+    ],
+    [
+     "!",
+     [
+      "in",
+      [
+       "coalesce",
+       [
+        "get",
+        "construction"
+       ],
+       ""
+      ],
+      [
+       "literal",
+       [
+        "footway",
+        "path",
+        "cycleway",
+        "pedestrian",
+        "steps",
+        "track",
+        "bridleway",
+        "corridor"
+       ]
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#F26A1B",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     2,
+     14,
+     5,
+     18,
+     15
+    ],
+    "line-dasharray": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "id": "road-names",
+   "type": "symbol",
+   "source": "osm",
+   "source-layer": "roads",
+   "minzoom": 13,
+   "layout": {
+    "symbol-placement": "line",
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:en"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": 13
+   },
+   "paint": {
+    "text-color": "#e6e6e6",
+    "text-halo-color": "#000000",
+    "text-halo-width": 1.5
+   }
+  },
+  {
+   "id": "my-edits-names",
+   "type": "symbol",
+   "source": "my-edits",
+   "filter": [
+    "==",
+    [
+     "geometry-type"
+    ],
+    "LineString"
+   ],
+   "minzoom": 14,
+   "layout": {
+    "symbol-placement": "line",
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:en"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": 13
+   },
+   "paint": {
+    "text-color": "#e6e6e6",
+    "text-halo-color": "#000000",
+    "text-halo-width": 1.5
+   }
+  },
+  {
+   "id": "buildings-3d",
+   "type": "fill-extrusion",
+   "source": "osm",
+   "source-layer": "buildings",
+   "minzoom": 15,
+   "paint": {
+    "fill-extrusion-color": "#2f3742",
+    "fill-extrusion-opacity": 0.85,
+    "fill-extrusion-height": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     15,
+     0,
+     15.6,
+     [
+      "to-number",
+      [
+       "get",
+       "height"
+      ],
+      [
+       "*",
+       [
+        "to-number",
+        [
+         "get",
+         "building:levels"
+        ],
+        2
+       ],
+       3.2
+      ]
+     ]
+    ],
+    "fill-extrusion-base": [
+     "to-number",
+     [
+      "get",
+      "min_height"
+     ],
+     [
+      "*",
+      [
+       "to-number",
+       [
+        "get",
+        "building:min_level"
+       ],
+       0
+      ],
+      3.2
+     ]
+    ]
+   }
+  },
+  {
+   "id": "hazard-icons-minor",
+   "type": "symbol",
+   "source": "osm",
+   "source-layer": "hazards",
+   "minzoom": 16,
+   "filter": [
+    "any",
+    [
+     "==",
+     [
+      "get",
+      "highway"
+     ],
+     "crossing"
+    ],
+    [
+     "all",
+     [
+      "!",
+      [
+       "has",
+       "traffic_calming"
+      ]
+     ],
+     [
+      "!",
+      [
+       "has",
+       "barrier"
+      ]
+     ],
+     [
+      "!",
+      [
+       "in",
+       [
+        "get",
+        "highway"
+       ],
+       [
+        "literal",
+        [
+         "speed_camera",
+         "traffic_signals",
+         "stop",
+         "give_way",
+         "crossing"
+        ]
+       ]
+      ]
+     ],
+     [
+      "!",
+      [
+       "any",
+       [
+        "in",
+        "mobile_phone",
+        [
+         "coalesce",
+         [
+          "get",
+          "enforcement"
+         ],
+         ""
+        ]
+       ],
+       [
+        "in",
+        "seatbelt",
+        [
+         "coalesce",
+         [
+          "get",
+          "enforcement"
+         ],
+         ""
+        ]
+       ]
+      ]
+     ],
+     [
+      "!",
+      [
+       "in",
+       "traffic_signals",
+       [
+        "coalesce",
+        [
+         "get",
+         "enforcement"
+        ],
+        ""
+       ]
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "icon-image": [
+     "case",
+     [
+      "any",
+      [
+       "in",
+       "mobile_phone",
+       [
+        "coalesce",
+        [
+         "get",
+         "enforcement"
+        ],
+        ""
+       ]
+      ],
+      [
+       "in",
+       "seatbelt",
+       [
+        "coalesce",
+        [
+         "get",
+         "enforcement"
+        ],
+        ""
+       ]
+      ]
+     ],
+     "hz-phonecam",
+     [
+      "has",
+      "traffic_calming"
+     ],
+     "hz-bump",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "speed_camera"
+     ],
+     "hz-camera",
+     [
+      "in",
+      "traffic_signals",
+      [
+       "coalesce",
+       [
+        "get",
+        "enforcement"
+       ],
+       ""
+      ]
+     ],
+     "hz-redlight",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "traffic_signals"
+     ],
+     "hz-signals",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "stop"
+     ],
+     "hz-stop",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "give_way"
+     ],
+     "hz-giveway",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "crossing"
+     ],
+     "hz-crossing",
+     [
+      "has",
+      "barrier"
+     ],
+     "hz-barrier",
+     "hz-sign"
+    ],
+    "icon-size": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     16,
+     0.231,
+     17,
+     0.42,
+     19,
+     0.588
+    ],
+    "icon-allow-overlap": true,
+    "icon-ignore-placement": true,
+    "icon-anchor": "bottom",
+    "icon-pitch-alignment": "viewport",
+    "icon-rotation-alignment": "viewport",
+    "symbol-z-order": "viewport-y"
+   }
+  },
+  {
+   "id": "hazard-icons-main",
+   "type": "symbol",
+   "source": "osm",
+   "source-layer": "hazards",
+   "minzoom": 14,
+   "filter": [
+    "!",
+    [
+     "any",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "crossing"
+     ],
+     [
+      "all",
+      [
+       "!",
+       [
+        "has",
+        "traffic_calming"
+       ]
+      ],
+      [
+       "!",
+       [
+        "has",
+        "barrier"
+       ]
+      ],
+      [
+       "!",
+       [
+        "in",
+        [
+         "get",
+         "highway"
+        ],
+        [
+         "literal",
+         [
+          "speed_camera",
+          "traffic_signals",
+          "stop",
+          "give_way",
+          "crossing"
+         ]
+        ]
+       ]
+      ],
+      [
+       "!",
+       [
+        "any",
+        [
+         "in",
+         "mobile_phone",
+         [
+          "coalesce",
+          [
+           "get",
+           "enforcement"
+          ],
+          ""
+         ]
+        ],
+        [
+         "in",
+         "seatbelt",
+         [
+          "coalesce",
+          [
+           "get",
+           "enforcement"
+          ],
+          ""
+         ]
+        ]
+       ]
+      ],
+      [
+       "!",
+       [
+        "in",
+        "traffic_signals",
+        [
+         "coalesce",
+         [
+          "get",
+          "enforcement"
+         ],
+         ""
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "icon-image": [
+     "case",
+     [
+      "any",
+      [
+       "in",
+       "mobile_phone",
+       [
+        "coalesce",
+        [
+         "get",
+         "enforcement"
+        ],
+        ""
+       ]
+      ],
+      [
+       "in",
+       "seatbelt",
+       [
+        "coalesce",
+        [
+         "get",
+         "enforcement"
+        ],
+        ""
+       ]
+      ]
+     ],
+     "hz-phonecam",
+     [
+      "has",
+      "traffic_calming"
+     ],
+     "hz-bump",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "speed_camera"
+     ],
+     "hz-camera",
+     [
+      "in",
+      "traffic_signals",
+      [
+       "coalesce",
+       [
+        "get",
+        "enforcement"
+       ],
+       ""
+      ]
+     ],
+     "hz-redlight",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "traffic_signals"
+     ],
+     "hz-signals",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "stop"
+     ],
+     "hz-stop",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "give_way"
+     ],
+     "hz-giveway",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "crossing"
+     ],
+     "hz-crossing",
+     [
+      "has",
+      "barrier"
+     ],
+     "hz-barrier",
+     "hz-sign"
+    ],
+    "icon-size": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     14,
+     0.33,
+     17,
+     0.6,
+     19,
+     0.84
+    ],
+    "icon-allow-overlap": true,
+    "icon-ignore-placement": true,
+    "icon-anchor": "bottom",
+    "icon-pitch-alignment": "viewport",
+    "icon-rotation-alignment": "viewport",
+    "symbol-z-order": "viewport-y"
+   }
+  },
+  {
+   "id": "my-edits-icons",
+   "type": "symbol",
+   "source": "my-edits",
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "geometry-type"
+     ],
+     "Point"
+    ],
+    [
+     "any",
+     [
+      "has",
+      "traffic_calming"
+     ],
+     [
+      "has",
+      "barrier"
+     ],
+     [
+      "has",
+      "traffic_sign"
+     ],
+     [
+      "in",
+      [
+       "get",
+       "highway"
+      ],
+      [
+       "literal",
+       [
+        "speed_camera",
+        "traffic_signals",
+        "stop",
+        "give_way",
+        "crossing"
+       ]
+      ]
+     ],
+     [
+      "any",
+      [
+       "in",
+       "mobile_phone",
+       [
+        "coalesce",
+        [
+         "get",
+         "enforcement"
+        ],
+        ""
+       ]
+      ],
+      [
+       "in",
+       "seatbelt",
+       [
+        "coalesce",
+        [
+         "get",
+         "enforcement"
+        ],
+        ""
+       ]
+      ]
+     ],
+     [
+      "in",
+      "traffic_signals",
+      [
+       "coalesce",
+       [
+        "get",
+        "enforcement"
+       ],
+       ""
+      ]
+     ]
+    ]
+   ],
+   "minzoom": 13,
+   "layout": {
+    "icon-image": [
+     "case",
+     [
+      "any",
+      [
+       "in",
+       "mobile_phone",
+       [
+        "coalesce",
+        [
+         "get",
+         "enforcement"
+        ],
+        ""
+       ]
+      ],
+      [
+       "in",
+       "seatbelt",
+       [
+        "coalesce",
+        [
+         "get",
+         "enforcement"
+        ],
+        ""
+       ]
+      ]
+     ],
+     "hz-phonecam",
+     [
+      "has",
+      "traffic_calming"
+     ],
+     "hz-bump",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "speed_camera"
+     ],
+     "hz-camera",
+     [
+      "in",
+      "traffic_signals",
+      [
+       "coalesce",
+       [
+        "get",
+        "enforcement"
+       ],
+       ""
+      ]
+     ],
+     "hz-redlight",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "traffic_signals"
+     ],
+     "hz-signals",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "stop"
+     ],
+     "hz-stop",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "give_way"
+     ],
+     "hz-giveway",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "crossing"
+     ],
+     "hz-crossing",
+     [
+      "has",
+      "barrier"
+     ],
+     "hz-barrier",
+     "hz-sign"
+    ],
+    "icon-size": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     14,
+     0.33,
+     17,
+     0.6,
+     19,
+     0.84
+    ],
+    "icon-allow-overlap": true,
+    "icon-ignore-placement": true,
+    "icon-anchor": "bottom",
+    "icon-pitch-alignment": "viewport",
+    "icon-rotation-alignment": "viewport",
+    "symbol-z-order": "viewport-y"
+   },
+   "paint": {}
+  },
+  {
+   "id": "places",
+   "type": "symbol",
+   "source": "osm",
+   "source-layer": "places",
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:en"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Medium"
+    ],
+    "text-size": [
+     "match",
+     [
+      "get",
+      "place"
+     ],
+     "city",
+     18,
+     "town",
+     15,
+     12
+    ]
+   },
+   "paint": {
+    "text-color": "#ffffff",
+    "text-halo-color": "#000000",
+    "text-halo-width": 2
+   }
+  }
+ ]
+}

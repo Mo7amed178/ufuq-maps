@@ -1,0 +1,74 @@
+name: Release the app
+
+# Started by hand (Actions > Release the app > Run workflow), never by a push.
+on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: "Number N of version 0.1.N (higher than the last one)"
+        required: true
+      dev:
+        description: "Test copy (Ufuq Dev), installs beside the real app"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NUMBER: ${{ inputs.number }}
+      DEV: ${{ inputs.dev }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the number
+        run: |
+          [[ "$NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "Not a number"; exit 1; }
+          # The app before this repository went up to 0.1.20.
+          [ "$NUMBER" -ge 20 ] || { echo "Must be 20 or higher"; exit 1; }
+          if [ "$DEV" = true ]; then PREFIX=dev-0.1.; else PREFIX=v0.1.; fi
+          LAST=$(gh release list --limit 200 --json tagName -q '.[].tagName' | grep "^$PREFIX" | sed "s/^$PREFIX//" | sort -n | tail -1 || true)
+          [ -z "$LAST" ] || [ "$NUMBER" -gt "$LAST" ] || { echo "Last release is $LAST: use a higher number"; exit 1; }
+          echo "TAG=$PREFIX$NUMBER" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # The same signing key every time, so the APK installs as an update.
+      - name: Signing key
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          [ -n "$DEBUG_KEYSTORE_B64" ] || { echo "Missing secret DEBUG_KEYSTORE_B64"; exit 1; }
+          echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ufuq.keystore"
+          echo "OSM_KEYSTORE=$RUNNER_TEMP/ufuq.keystore" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          if [ "$DEV" = true ]; then ./gradlew assembleDebug --no-daemon -Prun="$NUMBER" -Pdev; else ./gradlew assembleDebug --no-daemon -Prun="$NUMBER"; fi
+          # Stop if the APK is signed with another key (it would not install as an update).
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > certs.txt
+          grep -qi "08af69fc0acd32d9c48de701c8994d0d42be3e5c638537d7c63bae83e07baf4b" certs.txt || { echo "Wrong signing key"; exit 1; }
+
+      - name: Release
+        run: |
+          if [ "$DEV" = true ]; then
+            cp app/build/outputs/apk/debug/app-debug.apk "UfuqDev-0.1.$NUMBER.apk"
+            gh release create "$TAG" "UfuqDev-0.1.$NUMBER.apk" --target "$GITHUB_SHA" --prerelease --title "Ufuq Dev 0.1.$NUMBER" \
+              --notes "Test version. Installs beside the real app."
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk "Ufuq-0.1.$NUMBER.apk"
+            gh release create "$TAG" "Ufuq-0.1.$NUMBER.apk" --target "$GITHUB_SHA" --latest --title "Ufuq Maps 0.1.$NUMBER" --generate-notes
+          fi

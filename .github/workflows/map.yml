@@ -1,0 +1,75 @@
+name: Build the map
+
+# Every day: newest OpenStreetMap data -> map file + fuel stations -> release "map", where the app gets them.
+on:
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: map
+
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PLANETILER: "0.11.2"
+      PLANETILER_SHA256: ef972d7ce4688c182fe05399dbebc877cb23ea38467f91454f61c9d95fb32248
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Tools
+        run: |
+          pip install osmium==4.4.0
+          curl -fL --retry 3 -o map/planetiler.jar "https://github.com/onthegomap/planetiler/releases/download/v$PLANETILER/planetiler.jar"
+          echo "$PLANETILER_SHA256  map/planetiler.jar" | sha256sum -c
+
+      - name: Map file
+        working-directory: map
+        run: |
+          java -Xmx6g -jar planetiler.jar generate-custom --schema=drive-map.yml --area=gcc-states --download \
+            --tmpdir=data/tmp --output=gcc-states.pmtiles --force
+
+      - name: Fuel stations and map.json
+        run: |
+          python map/build-fuel.py map/data/sources/gcc_states.osm.pbf fuel.json
+          python map/make-map-json.py map/gcc-states.pmtiles fuel.json out
+          # A map or list much smaller than usual means something went wrong: keep yesterday's.
+          python - <<'PY'
+          import json
+          m = json.load(open("out/map.json"))
+          assert m["size"] > 120_000_000, "map too small"
+          assert len(json.load(open("fuel.json"))) > 5000, "too few fuel stations"
+          PY
+
+      - name: Put it online
+        run: |
+          gh release view map > /dev/null 2>&1 || gh release create map --target "$GITHUB_SHA" --prerelease --title "Map data" \
+            --notes "Saudi Arabia and the Gulf, built every day from OpenStreetMap. The app downloads it by itself. Map data © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright)."
+          NEW=$(python -c 'import json; print(json.load(open("out/map.json"))["file"])')
+          if gh release download map --pattern map.json --output - 2>/dev/null | grep -qF "\"$NEW\""; then echo "Already online: $NEW"; exit 0; fi
+          FUEL=$(python -c 'import json; print(json.load(open("out/map.json"))["fuel"])')
+          # The files first, then map.json that points to them: the app never sees a map that isn't there yet.
+          gh release upload map "out/$FUEL" --clobber
+          gh release upload map "out/$NEW" --clobber
+          gh release upload map out/map.json --clobber
+          # Keep the last 3 maps, so a download that is half done can still finish.
+          for KIND in gcc- fuel-; do
+            gh release view map --json assets -q '.assets[].name' | grep "^$KIND" | sort -r | tail -n +4 | while read -r OLD; do
+              gh release delete-asset map "$OLD" --yes
+            done
+          done

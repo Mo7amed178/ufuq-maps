@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- half sun, horizon, road -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M41.33,56.33 A12.67,12.67 0 0 1 66.67,56.33 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M0,58.33 H108 V60.33 H0 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M51.33,59.33 L56.67,59.33 L84.17,108 L23.83,108 Z" />
+</vector>

@@ -1,0 +1,154 @@
+# Planetiler profile: decides what from OSM goes into the map file.
+# Build with:  ./map/build-map.sh gcc-states     (any Geofabrik area name works)
+
+schema_name: Ufuq Maps
+schema_description: Roads, signs, bumps and cameras for free drive
+attribution: <a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a>
+
+args:
+  area:
+    description: Geofabrik area to download
+    default: gcc-states
+
+sources:
+  osm:
+    type: osm
+    url: '${ "geofabrik:" + args.area }'
+
+layers:
+  # ---------- background ----------
+  - id: water
+    features:
+      - source: osm
+        geometry: polygon
+        min_zoom: 6
+        include_when:
+          natural: water
+          waterway: riverbank
+          landuse: reservoir
+
+  - id: landuse
+    features:
+      - source: osm
+        geometry: polygon
+        min_zoom: 11
+        include_when:
+          leisure: park
+          landuse: [grass, residential, commercial, industrial]
+        attributes:
+          - key: leisure
+          - key: landuse
+
+  - id: buildings
+    features:
+      - source: osm
+        geometry: polygon
+        min_zoom: 14
+        include_when:
+          building: __any__
+        attributes:                     # for 3D buildings
+          - key: height
+          - key: min_height
+          - key: building:levels
+          - key: building:min_level
+
+  # ---------- roads ----------
+  - id: roads
+    features:
+      - source: osm
+        geometry: line
+        min_zoom: 5
+        include_when:
+          highway: [motorway, trunk]
+        attributes: &road_attrs
+          - key: highway
+          - key: name
+          - key: name:en
+          - key: name:ar
+          - key: ref
+          - key: maxspeed
+          - key: oneway
+          - key: lanes
+          - key: bridge
+          - key: tunnel
+      - source: osm
+        geometry: line
+        min_zoom: 8
+        include_when:
+          highway: [primary, motorway_link, trunk_link]
+        attributes: *road_attrs
+      - source: osm
+        geometry: line
+        min_zoom: 10
+        include_when:
+          highway: [secondary, tertiary, primary_link, secondary_link, tertiary_link]
+        attributes: *road_attrs
+      - source: osm
+        geometry: line
+        min_zoom: 13
+        include_when:
+          highway: [residential, unclassified, living_street, service, road]
+        attributes: *road_attrs
+
+  # Closed while being built. Its own layer, so the app never takes one for a road you can drive on.
+  - id: construction
+    features:
+      - source: osm
+        geometry: line
+        min_zoom: 10
+        include_when:
+          highway: construction
+        attributes:
+          - key: highway
+          - key: construction                  # what it will be: tertiary, residential...
+          - key: name
+          - key: name:en
+          - key: name:ar
+          - key: bridge
+          - key: tunnel
+
+  # ---------- everything a driver should be warned about ----------
+  - id: hazards
+    features:
+      - source: osm
+        geometry: point
+        min_zoom: 13
+        include_when:
+          traffic_calming: __any__              # bumps, humps, tables, cushions
+          highway: [traffic_signals, stop, give_way, crossing, speed_camera, mini_roundabout]
+          traffic_sign: __any__
+          barrier: [gate, toll_booth, lift_gate]
+          enforcement: __any__
+        attributes:
+          - key: traffic_calming
+          - key: highway
+          - key: traffic_sign
+          - key: barrier
+          - key: maxspeed
+          - key: direction
+          - key: traffic_signals:direction
+          - key: enforcement                    # mobile_phone;seatbelt = phone and belt camera
+
+  # ---------- labels ----------
+  - id: places
+    features:
+      - source: osm
+        geometry: point
+        min_zoom: 4
+        include_when:
+          place: [city, town]
+        attributes:
+          - key: place
+          - key: name
+          - key: name:en
+          - key: name:ar
+      - source: osm
+        geometry: point
+        min_zoom: 11
+        include_when:
+          place: [suburb, neighbourhood, village]
+        attributes:
+          - key: place
+          - key: name
+          - key: name:en
+          - key: name:ar
