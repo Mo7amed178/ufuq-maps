@@ -30,11 +30,12 @@ class DriveCamera(
     private var speedKmh = 0f
     private var lastZoom = 0.0
     /** Car: + / − and pinch, kept in memory and saved a moment later (pinch changes it every frame). */
-    private var carOffset = settings.carZoomOffset.toDouble()
-    private var carFixed = settings.carFixedZoom.toDouble()
+    private val carZoom = CarZoom(settings.carZoomOffset.toDouble(), settings.carFixedZoom.toDouble())
     private val saver = android.os.Handler(android.os.Looper.getMainLooper())
     private var savePending = false
-    private val save = Runnable { savePending = false; settings.carZoomOffset = carOffset.toFloat(); settings.carFixedZoom = carFixed.toFloat() }
+    private val save = Runnable { settings.carZoomOffset = carZoom.offset.toFloat(); settings.carFixedZoom = carZoom.fixed.toFloat(); savePending = false }
+    /** The slide back to the car was cut off: set the arrow's spot, tilt and zoom anyway. */
+    private val finishFollow = Runnable { if (following) driveView() }
     private var mapHeightPx = 0
     /** Car split screen: map width hidden on each side (Android Auto's cards), so the arrow is centred on what you see. */
     private var padLeft = 0.0
@@ -56,6 +57,7 @@ class DriveCamera(
     private val trackingListener = object : OnCameraTrackingChangedListener {
         override fun onCameraTrackingDismissed() {
             following = false
+            dropLookZoom()
             onFollowingChanged(true)
         }
         override fun onCameraTrackingChanged(currentMode: Int) = Unit
@@ -70,6 +72,7 @@ class DriveCamera(
 
     fun stop() {
         location.removeOnCameraTrackingChangedListener(trackingListener)
+        saver.removeCallbacks(finishFollow)
     }
 
     /** Re-center button: follow the car again with the zoom and tilt from Settings. */
@@ -89,15 +92,28 @@ class DriveCamera(
      * tracking mode, so they run in the transition callback.
      */
     private fun follow() {
+        saver.removeCallbacks(finishFollow)
         location.setCameraMode(CameraMode.TRACKING_GPS, object : OnLocationCameraTransitionListener {
             override fun onLocationCameraTransitionFinished(cameraMode: Int) {
-                // Push the map centre down: arrow ends up ~70% from the top of the screen.
-                location.paddingWhileTracking(padding(), 600L)
-                location.tiltWhileTracking(TILT, 600L)
-                applyZoom(force = true)
+                driveView()
             }
-            override fun onLocationCameraTransitionCanceled(cameraMode: Int) = Unit
+            override fun onLocationCameraTransitionCanceled(cameraMode: Int) {
+                saver.removeCallbacks(finishFollow); saver.postDelayed(finishFollow, 300L)
+            }
         })
+    }
+
+    private fun driveView() {
+        // Push the map centre down: arrow ends up ~70% from the top of the screen.
+        location.paddingWhileTracking(padding(), 600L)
+        location.tiltWhileTracking(TILT, 600L)
+        applyZoom(force = true)
+    }
+
+    /** Car: zoomed only to look around the map: Re-center goes back to the zoom you were driving with. */
+    private fun dropLookZoom() {
+        if (!car || !carZoom.lookedAround(android.os.SystemClock.elapsedRealtime())) return
+        saver.removeCallbacks(save); save.run()
     }
 
     /** + / − buttons: one half step closer (+1) or further (−1), remembered. */
@@ -109,11 +125,11 @@ class DriveCamera(
 
     /**
      * Car: zoom by [delta] while following, kept for the next drives (turning the car off and on
-     * starts at your last zoom). [ms] 0 for fingers (the map moves with them), a short slide for the buttons.
+     * starts at your last zoom), unless you move the map right after (see [CarZoom]).
+     * [ms] 0 for fingers (the map moves with them), a short slide for the buttons.
      */
     fun zoomByHand(delta: Double, ms: Long) {
-        if (settings.autoZoom) carOffset = (carOffset + delta).coerceIn(-4.0, 4.0)
-        else carFixed = (carFixed + delta).coerceIn(12.0, 19.5)
+        carZoom.byHand(delta, settings.autoZoom, android.os.SystemClock.elapsedRealtime())
         saver.removeCallbacks(save); savePending = true; saver.postDelayed(save, 800L)
         val z = target()
         lastZoom = z
@@ -123,6 +139,7 @@ class DriveCamera(
     /** Car pan mode: stop following until re-center. */
     fun pause() {
         following = false
+        dropLookZoom()
         location.setCameraMode(CameraMode.NONE)
         onFollowingChanged(true)
     }
@@ -130,7 +147,7 @@ class DriveCamera(
     /** Auto zoom switched on/off in Settings. */
     fun settingsChanged() {
         // Car zoom reset in Settings (or changed on another screen): take the saved values.
-        if (car && !savePending) { carOffset = settings.carZoomOffset.toDouble(); carFixed = settings.carFixedZoom.toDouble() }
+        if (car && !savePending) carZoom.take(settings.carZoomOffset, settings.carFixedZoom)
         if (following) applyZoom(force = true)
     }
 
@@ -143,8 +160,8 @@ class DriveCamera(
     }
 
     private fun target(): Double = when {
-        car && settings.autoZoom -> zoomForSpeed(speedKmh) + CAR_ZOOM_OUT + carOffset
-        car -> carFixed
+        car && settings.autoZoom -> zoomForSpeed(speedKmh) + CAR_ZOOM_OUT + carZoom.offset
+        car -> carZoom.fixed
         settings.autoZoom -> zoomForSpeed(speedKmh) + settings.zoomOffset
         else -> settings.fixedZoom.toDouble()
     }
