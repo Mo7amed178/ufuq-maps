@@ -167,7 +167,7 @@ class DriveCamera(
     }
 
     companion object {
-        private const val TILT = 55.0
+        const val TILT = 55.0
         /** Car default: one step further out than the phone (like two taps on −). */
         private const val CAR_ZOOM_OUT = -1.0
 

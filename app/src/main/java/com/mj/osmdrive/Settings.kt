@@ -90,6 +90,12 @@ class Settings(context: Context) {
     fun autoNight(car: Boolean): MapTheme = MapTheme.of(prefs.getString(if (car) "look_night_car" else "look_night_phone", null))
     fun setAutoNight(car: Boolean, t: MapTheme) = prefs.edit().putString(if (car) "look_night_car" else "look_night_phone", t.name).apply()
 
+    /** What shows where you are, phone and car apart, and the colour of the 3D shapes. */
+    fun marker(car: Boolean) = MarkerShape.of(prefs.getString(if (car) "marker_car" else "marker_phone", null))
+    fun setMarker(car: Boolean, v: MarkerShape) = prefs.edit().putString(if (car) "marker_car" else "marker_phone", v.name).apply()
+    fun markerColor(car: Boolean) = MarkerColor.of(prefs.getString(if (car) "marker_color_car" else "marker_color_phone", null))
+    fun setMarkerColor(car: Boolean, v: MarkerColor) = prefs.edit().putString(if (car) "marker_color_car" else "marker_color_phone", v.name).apply()
+
     /** Traffic-ahead display: "side" bar, "top" card or "off". */
     var trafficAhead: String
         get() = prefs.getString("traffic_ahead", "side") ?: "side"
@@ -128,7 +134,7 @@ enum class SizeItem(val label: String, val carOnly: Boolean = false,
     SIGNS("Signs on the map"),
     STREET_SIGNS("Street signs", carOnly = true),
     ALERT("Alert card"),
-    ARROW("Arrow"),
+    ARROW("Your marker"),
     ROAD_NAME("Road name"),
     ROAD_NAME_HEIGHT("Road name height", min = -60, max = 60, def = 0),
     SPEED("Speed circle");
@@ -428,13 +434,15 @@ class SettingsPanel(
     fun back() { if (page != Page.HOME) open(Page.HOME) else hide() }
 
     private enum class Page(val title: String) {
-        HOME("Settings"), MAP("Map"), TRAFFIC("Live traffic"), SIGNS("Signs and alerts"), UPDATES("Map updates"), CAMERAS("Saved cameras"), SIZES("Sizes"), BACKUP("Export and import")
+        HOME("Settings"), MAP("Map"), MARKER("Your marker"), TRAFFIC("Live traffic"), SIGNS("Signs and alerts"), UPDATES("Map updates"), CAMERAS("Saved cameras"), SIZES("Sizes"), BACKUP("Export and import")
     }
     private var page = Page.HOME
     /** Sizes page: showing the car's sizes (else the phone's). */
     private var sizesCar = false
     /** Map page: showing the car's map look (else the phone's). */
     private var lookCar = false
+    /** Your marker page: showing the car's marker (else the phone's). */
+    private var markerCar = false
 
     fun show() {
         open(Page.HOME)
@@ -457,6 +465,7 @@ class SettingsPanel(
         when (page) {
             Page.HOME -> homePage()
             Page.MAP -> mapPage()
+            Page.MARKER -> markerPage()
             Page.TRAFFIC -> trafficPage()
             Page.SIGNS -> signsPage()
             Page.UPDATES -> updatesPage()
@@ -475,6 +484,7 @@ class SettingsPanel(
             .joinToString(", ") { if (it == "United Arab Emirates") "UAE" else it }.ifEmpty { "No country" }
         val items = listOf(
             Triple(Page.MAP, "🗺️" to 0xFF1D9E75.toInt(), "Names: ${if (settings.names == "ar") "\u2068عربي\u2069" else "English"} · 3D ${on(settings.buildings3d)} · ${lookLabel(settings.mapLook(false))}"),
+            Triple(Page.MARKER, "🚙" to 0xFF0F8FA3.toInt(), "Phone: ${markerLabel(false)} · Car: ${markerLabel(true)}"),
             Triple(Page.TRAFFIC, "🚦" to 0xFFD85A30.toInt(), when {
                 !settings.hasTomTom -> ADD_KEY
                 TomTomKey.problem == TomTomKey.Answer.BAD -> "Your key doesn't work"
@@ -555,6 +565,66 @@ class SettingsPanel(
         }
         list.addView(note(if (car) "Auto: follows the car's own day and night (its lights)."
             else "Auto: Day from sunrise to sunset, worked out on the phone from your location. Nothing is sent."))
+    }
+
+    private fun markerLabel(car: Boolean) = settings.marker(car).let {
+        if (it == MarkerShape.ARROW) it.label else "${it.label}, ${settings.markerColor(car).label.lowercase()}"
+    }
+
+    /** The shape that moves with you: picked by its picture, and a colour for the 3D ones. */
+    private fun markerPage() {
+        val car = markerCar
+        card(choice(listOf("phone" to "📱  Phone", "car" to "🚗  Car"), if (car) "car" else "phone") { markerCar = it == "car"; rebuild() })
+        val picked = settings.marker(car); val color = settings.markerColor(car)
+        list.addView(title("Shape"))
+        val tiles = MarkerShape.entries.map { s ->
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                setPadding(dp(6f), dp(10f), dp(6f), dp(8f))
+                background = rounded(CARD, 14f).apply { setStroke(dp(2f), if (s == picked) 0xFF8FB8FF.toInt() else CARD) }
+                addView(markerView(s, color), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(96f)))
+                addView(TextView(context).apply {
+                    text = if (s == picked) "✓  ${s.label}" else s.label
+                    textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(0, dp(6f), 0, 0)
+                })
+                setOnClickListener { settings.setMarker(car, s); rebuild(); onChange() }
+            }
+        }
+        for (pair in tiles.chunked(2)) list.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            pair.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = dp(10f) }) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f) })
+        if (picked == MarkerShape.ARROW) list.addView(note("The arrow keeps its own colour. The other shapes come in ${MarkerColor.entries.size} colours."))
+        else {
+            list.addView(title("Colour"))
+            card(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8f), 0, dp(8f))
+                for (c in MarkerColor.entries) addView(FrameLayout(context).apply {
+                    contentDescription = c.label + if (c == color) ", picked" else ""
+                    addView(View(context).apply {
+                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c.rgb or 0xFF000000.toInt())
+                            setStroke(dp(if (c == color) 3f else 1f), if (c == color) 0xFF8FB8FF.toInt() else 0xFF6F7177.toInt()) }
+                    }, FrameLayout.LayoutParams(dp(36f), dp(36f), Gravity.CENTER))
+                    setOnClickListener { settings.setMarkerColor(car, c); rebuild(); onChange() }
+                }, LinearLayout.LayoutParams(0, dp(48f), 1f))
+            })
+        }
+        list.addView(note("Its size is in Sizes."))
+    }
+
+    /** Picture of a shape as you see it while driving. */
+    private fun markerView(s: MarkerShape, color: MarkerColor): View {
+        val m = s.model ?: return ImageView(context).apply { setImageResource(R.drawable.ic_drive_arrow); scaleType = ImageView.ScaleType.FIT_CENTER; setPadding(0, dp(18f), 0, dp(18f)) }
+        val scale = dp(if (s == MarkerShape.TRIANGLE) 22f else 32f).toFloat()
+        val b = m.draw(20.0, DriveCamera.TILT, scale, color.rgb, s.edge(color, lightMap = false)).toBitmap()
+        // The picture is made to lie on the tilted map: squeeze it the same way, and centre what's drawn.
+        val rows = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        val used = rows.indices.filter { rows[it] != 0 }
+        val x0 = used.minOf { it % b.width }; val x1 = used.maxOf { it % b.width }; val y0 = used.first() / b.width; val y1 = used.last() / b.width
+        val flat = Math.cos(Math.toRadians(DriveCamera.TILT)).toFloat()
+        val cut = android.graphics.Bitmap.createBitmap(b, x0, y0, x1 - x0 + 1, y1 - y0 + 1,
+            android.graphics.Matrix().apply { setScale(1f, flat); postRotate(-20f) }, true)
+        return ImageView(context).apply { setImageBitmap(cut); scaleType = ImageView.ScaleType.CENTER_INSIDE }
     }
 
     private fun lookLabel(key: String) = if (key == MapTheme.AUTO) "Auto" else MapTheme.of(key).label

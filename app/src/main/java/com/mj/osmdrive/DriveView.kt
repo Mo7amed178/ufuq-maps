@@ -183,8 +183,7 @@ class DriveView(
         // New arrow colours reset the camera spacing: put the arrow back low on the screen
         // (car: Android Auto goes dark in tunnels and under bridges, then light again).
         if (lightChanged && m.locationComponent.isLocationComponentActivated) {
-            m.locationComponent.applyStyle(arrowOptions())
-            camera?.refreshPadding()
+            restyleMarker(m)
         }
     }
 
@@ -199,10 +198,14 @@ class DriveView(
         location.activateLocationComponent(
             LocationComponentActivationOptions.builder(context, style)
                 .useDefaultLocationEngine(false)
-                .locationComponentOptions(arrowOptions().also { appliedArrowScale = arrowScale })
+                .locationComponentOptions(arrowOptions().also { appliedArrowScale = arrowScale; appliedShape = shape })
                 .build()
         )
         location.isLocationComponentEnabled = true
+        marker?.stop()
+        marker = MarkerLayer(style, context.resources.displayMetrics.density)
+        path.reset()
+        showMarker(m)
         camera?.stop()
         camera = DriveCamera(location, settings, arrowLow = if (isCar) 0.54 else 0.58, car = isCar) { following = !it; reportCamera() }
             .also { cam -> cam.setSides(sideLeft, sideRight); mapView.post { startCamera(cam) } }
@@ -214,7 +217,7 @@ class DriveView(
         }
         if (!arrowHudFollowsMap) {
             arrowHudFollowsMap = true
-            m.addOnCameraMoveListener { if (!following) placeArrowHud(m) }   // panned: name stays under the arrow
+            m.addOnCameraMoveListener { if (!following) { placeArrowHud(m); showMarker(m) } }   // panned: name stays under the arrow
         }
     }
     /** Runs a moment after [startDriving]: only when that camera is still in use and the map has finished loading. */
@@ -244,8 +247,9 @@ class DriveView(
     private fun placeArrowHud(m: MapLibreMap) {
         // Measured on screen (tilted map): phone ~26 dp, car ~19 dp in the car's text size.
         val sizeK = settings.size(SizeItem.ARROW, isCar) / 100f
-        val arrowHalfPx = sizeK * if (isCar) ARROW_HALF_CAR_DP * hudContext.resources.displayMetrics.density
-                                  else ARROW_HALF_DP * context.resources.displayMetrics.density
+        val arrowHalfPx = if (shape != MarkerShape.ARROW) MarkerLayer.bottomDp(shape, sizeK) * context.resources.displayMetrics.density
+                          else sizeK * if (isCar) ARROW_HALF_CAR_DP * hudContext.resources.displayMetrics.density
+                               else ARROW_HALF_DP * context.resources.displayMetrics.density
         val pad = m.cameraPosition.padding
         val padTop = pad?.getOrNull(1) ?: 0.0
         if (following && padTop > 0) {
@@ -313,16 +317,19 @@ class DriveView(
         if (raw.hasBearing() && rawKmh > 5) heading = raw.bearing.toDouble()
         // Car: stick to the road we're on, never the other side of a divided road. Phone: as before.
         // (If no road runs your way, e.g. wrong way down a one-way, fall back to the nearest road.)
-        val road = if (isCar) (RoadInfo.roadForArrow(m, raw.latitude, raw.longitude, heading, lastRoad).also { lastRoad = it }
+        // A 3D marker on the phone keeps to the road too: a car beside the road looks wrong.
+        val onRoad = isCar || shape != MarkerShape.ARROW
+        val road = if (onRoad) (RoadInfo.roadForArrow(m, raw.latitude, raw.longitude, heading, lastRoad).also { lastRoad = it }
                                ?: RoadInfo.roadUnder(m, raw.latitude, raw.longitude, heading))
                    else RoadInfo.roadUnder(m, raw.latitude, raw.longitude, heading)
         // Still while stopped (no map spinning at red lights); in the car also pulled onto the road.
-        val loc = steady.apply(raw, road, snap = isCar)
-        m.locationComponent.forceLocationUpdate(loc)
-        camera?.onLocation(loc)
+        val loc = steady.apply(raw, road, snap = onRoad)
         val kmh = if (loc.hasSpeed()) (loc.speed * 3.6f).roundToInt() else 0
         // All roads on screen, searched once for this fix (street signs, fuel stations and alerts use it).
         val onScreen = RoadInfo.roadsOnScreen(m)
+        if (onRoad) moveMarker(m, loc, road, onScreen) else { path.reset(); shownBearing = loc.bearing.toDouble(); m.locationComponent.forceLocationUpdate(loc) }
+        camera?.onLocation(loc)
+        showMarker(m)
         streetSigns?.let { signs ->
             signs.set(if (settings.streetSigns) StreetsAhead.find(m, road, loc.latitude, loc.longitude, heading, onScreen = onScreen) else emptyList())
             signs.place(m, hud.busyRects())
@@ -338,6 +345,48 @@ class DriveView(
         hud.setRoadName(RoadInfo.name(road))
         LocationHub.roadName = RoadInfo.name(road)       // for "Add camera" on the black page
         updateTrafficAhead(loc)
+    }
+
+    // ---------------- the marker: arrow or 3D shape (Settings > Your marker) ----------------
+
+    private val shape get() = settings.marker(isCar)
+    private var appliedShape = MarkerShape.ARROW
+    private var marker: MarkerLayer? = null
+    private val path = MarkerPath()
+    /** Direction the marker points in at the end of its move. */
+    private var shownBearing = 0.0
+
+    /** Slides the marker to [loc] along the roads, its rear following its front (see [MarkerPath]). */
+    private fun moveMarker(m: MapLibreMap, loc: Location, road: org.maplibre.geojson.Feature?, onScreen: List<org.maplibre.geojson.Feature>) {
+        val speed = if (loc.hasSpeed()) loc.speed.toDouble() else 0.0
+        val near = 0.004                                  // about 400 m: only the roads around you
+        val roads = onScreen.flatMap { RoadInfo.lines(it) }.filter { line ->
+            line.any { Math.abs(it.latitude() - loc.latitude) < near && Math.abs(it.longitude() - loc.longitude) < near }
+        }.map { line -> line.map { MarkerPath.P(it.latitude(), it.longitude()) } }
+        val move = path.next(loc.latitude, loc.longitude, if (speed > 0 && loc.hasBearing()) loc.bearing.toDouble() else null, speed,
+            road != null, roads, MarkerLayer.tailM(shape, markerSize, m.cameraPosition.zoom, loc.latitude, speed), android.os.SystemClock.elapsedRealtime())
+        val end = System.currentTimeMillis() + move.ms    // MapLibre: be at the last spot by then
+        shownBearing = move.poses.last().bearing
+        m.locationComponent.forceLocationUpdate(move.poses.map { p ->
+            Location(loc).apply { latitude = p.lat; longitude = p.lon; bearing = p.bearing.toFloat(); time = end }
+        }, true)
+    }
+
+    private val markerSize get() = settings.size(SizeItem.ARROW, isCar) / 100f
+
+    /** Draws the picked shape for the side it's seen from now. */
+    private fun showMarker(m: MapLibreMap) {
+        val cam = m.cameraPosition
+        val turn = if (following) 0.0 else cam.bearing - shownBearing
+        marker?.show(shape, settings.markerColor(isCar), theme?.light == true, markerSize, turn, if (following) DriveCamera.TILT else cam.tilt)
+    }
+
+    private fun restyleMarker(m: MapLibreMap) {
+        appliedShape = shape
+        showMarker(m)               // back to the arrow: its own picture first, the style below brings its size back
+        m.locationComponent.applyStyle(arrowOptions())
+        camera?.refreshPadding()
+        marker?.restyled()
     }
 
     private var aheadAt = 0L
@@ -419,7 +468,7 @@ class DriveView(
         if (isCar) carOpen = false
         context.getSharedPreferences("drive", Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefsListener)
         if (listening) { LocationHub.remove(locationListener); listening = false }
-        alerts?.stop(); camera?.stop(); traffic?.stop(); incidents?.stop(); fuel?.stop()
+        alerts?.stop(); marker?.stop(); camera?.stop(); traffic?.stop(); incidents?.stop(); fuel?.stop()
         aheadWorker.shutdown()
     }
 
@@ -438,11 +487,11 @@ class DriveView(
         fuelTiles?.setScale(settings.size(SizeItem.STREET_SIGNS, true))
         val m = map ?: return
         val s = arrowScale
-        if (s != appliedArrowScale && m.locationComponent.isLocationComponentActivated) {
+        if ((s != appliedArrowScale || shape != appliedShape) && m.locationComponent.isLocationComponentActivated) {
             appliedArrowScale = s
-            m.locationComponent.applyStyle(arrowOptions())
-            camera?.refreshPadding()
+            restyleMarker(m)
         }
+        showMarker(m)
         placeArrowHud(m)
         streetSigns?.place(m, hud.busyRects())
         placeFuelSigns(m)
@@ -481,12 +530,18 @@ class DriveView(
         fuel?.hidePins(signs.shownIds)
     }
 
+    /** The see-through disc is only under the arrow, not under the 3D shapes. */
+    private fun disc() = when {
+        shape != MarkerShape.ARROW -> R.drawable.ic_marker_no_disc
+        theme?.light == true -> R.drawable.ic_drive_arrow_shadow_day
+        else -> R.drawable.ic_drive_arrow_shadow
+    }
+
     private fun arrowOptions() = LocationComponentOptions.builder(context).accuracyAlpha(0f)
         // Waze-style arrow: big teal arrowhead on a soft see-through disc (no white circle).
         // Day look: dark outline and disc so the arrow shows on white roads.
         .gpsDrawable(if (theme?.light == true) R.drawable.ic_drive_arrow_day else R.drawable.ic_drive_arrow)
-        .backgroundDrawable(if (theme?.light == true) R.drawable.ic_drive_arrow_shadow_day else R.drawable.ic_drive_arrow_shadow)
-        .backgroundDrawableStale(if (theme?.light == true) R.drawable.ic_drive_arrow_shadow_day else R.drawable.ic_drive_arrow_shadow)
+        .backgroundDrawable(disc()).backgroundDrawableStale(disc())
         .enableStaleState(false)
         .elevation(0f)
         .minZoomIconScale(arrowScale).maxZoomIconScale(arrowScale)

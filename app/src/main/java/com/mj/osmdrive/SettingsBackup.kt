@@ -78,7 +78,7 @@ object SettingsBackup {
             key.startsWith("show_") || key.startsWith("alert_") -> Kind.SWITCH
         key.startsWith("size_") -> Kind.SIZE
         key in setOf("zoom_offset", "car_zoom_offset", "car_fixed_zoom", "fixed_zoom") -> Kind.ZOOM
-        key.startsWith("look_") || key in setOf("names_lang", "traffic_ahead", "tomtom_key", "update_countries") -> Kind.TEXT
+        key.startsWith("look_") || key.startsWith("marker_") || key in setOf("names_lang", "traffic_ahead", "tomtom_key", "update_countries") -> Kind.TEXT
         else -> null
     }
 
