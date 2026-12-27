@@ -257,7 +257,7 @@ class DriveView(
             hud.setArrowPosition(((mapView.width + l - r) / 2).toFloat(), ((mapView.height + padTop) / 2).toFloat(), arrowHalfPx)
         } else {
             val loc = lastShown ?: return
-            val p = m.projection.toScreenLocation(LatLng(loc.latitude, loc.longitude))
+            val p = m.projection.toScreenLocation(markerAt ?: LatLng(loc.latitude, loc.longitude))
             hud.setArrowPosition(p.x, p.y, arrowHalfPx)
         }
     }
@@ -327,7 +327,7 @@ class DriveView(
         val kmh = if (loc.hasSpeed()) (loc.speed * 3.6f).roundToInt() else 0
         // All roads on screen, searched once for this fix (street signs, fuel stations and alerts use it).
         val onScreen = RoadInfo.roadsOnScreen(m)
-        if (onRoad) moveMarker(m, loc, road, onScreen) else { path.reset(); shownBearing = loc.bearing.toDouble(); m.locationComponent.forceLocationUpdate(loc) }
+        if (onRoad) moveMarker(m, loc, road, onScreen) else { path.reset(); markerAt = null; shownBearing = loc.bearing.toDouble(); m.locationComponent.forceLocationUpdate(loc) }
         camera?.onLocation(loc)
         showMarker(m)
         streetSigns?.let { signs ->
@@ -355,6 +355,8 @@ class DriveView(
     private val path = MarkerPath()
     /** Direction the marker points in at the end of its move. */
     private var shownBearing = 0.0
+    /** Where that is: a 3D shape is a little ahead of the GPS position. */
+    private var markerAt: LatLng? = null
 
     /** Slides the marker to [loc] along the roads, its rear following its front (see [MarkerPath]). */
     private fun moveMarker(m: MapLibreMap, loc: Location, road: org.maplibre.geojson.Feature?, onScreen: List<org.maplibre.geojson.Feature>) {
@@ -364,9 +366,11 @@ class DriveView(
             line.any { Math.abs(it.latitude() - loc.latitude) < near && Math.abs(it.longitude() - loc.longitude) < near }
         }.map { line -> line.map { MarkerPath.P(it.latitude(), it.longitude()) } }
         val move = path.next(loc.latitude, loc.longitude, if (speed > 0 && loc.hasBearing()) loc.bearing.toDouble() else null, speed,
-            road != null, roads, MarkerLayer.tailM(shape, markerSize, m.cameraPosition.zoom, loc.latitude, speed), android.os.SystemClock.elapsedRealtime())
+            road != null, roads, MarkerLayer.tailM(shape, markerSize, m.cameraPosition.zoom, loc.latitude, speed),
+            MarkerLayer.leadM(shape, markerSize, m.cameraPosition.zoom, loc.latitude, speed), android.os.SystemClock.elapsedRealtime())
         val end = System.currentTimeMillis() + move.ms    // MapLibre: be at the last spot by then
         shownBearing = move.poses.last().bearing
+        markerAt = move.poses.last().let { LatLng(it.lat, it.lon) }
         m.locationComponent.forceLocationUpdate(move.poses.map { p ->
             Location(loc).apply { latitude = p.lat; longitude = p.lon; bearing = p.bearing.toFloat(); time = end }
         }, true)

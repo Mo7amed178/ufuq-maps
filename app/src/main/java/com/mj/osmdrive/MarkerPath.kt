@@ -16,6 +16,8 @@ import kotlin.math.sin
  *  - it moves along the road lines between the two fixes
  *  - its direction is the line from a point `tail` metres back on that same way to where it is
  *    now: the front wheels follow the road and the rear comes after them
+ *  - it can be put some way ahead of the GPS position along the road: GPS and the smooth move
+ *    are about two seconds late, and a drawn car is much longer than a real one
  * With no road to follow (car park, unmapped street) it moves straight, with the GPS direction.
  *
  * No Android code in here, so it can be tried out on a computer.
@@ -35,20 +37,20 @@ class MarkerPath {
     private var startedAt = 0L
     /** The direction the marker has on screen as a new move begins. */
     private var showing = 0.0
+    /** How far ahead of the GPS position the marker is now, in metres. */
+    private var leading = 0.0
 
-    fun reset() { trail = emptyList(); last = null; lastWay = emptyList() }
+    fun reset() { trail = emptyList(); last = null; lastWay = emptyList(); leading = 0.0 }
 
     /**
      * [lat], [lon]: the new position (already pulled onto the road when [onRoad]).
      * [gpsBearing]: null when standing still. [roads]: the road lines around, [tail]: metres between
-     * the marker's front and rear. [now]: a clock in ms.
+     * the marker's front and rear. [lead]: metres to put it ahead along the road. [now]: a clock in ms.
      */
-    fun next(lat: Double, lon: Double, gpsBearing: Double?, speed: Double, onRoad: Boolean, roads: List<List<P>>, tail: Double, now: Long): Move {
+    fun next(lat: Double, lon: Double, gpsBearing: Double?, speed: Double, onRoad: Boolean, roads: List<List<P>>, tail: Double, lead: Double, now: Long): Move {
         val kx = 111_320.0 * cos(Math.toRadians(lat)); val ky = 110_540.0
         fun v(p: P) = V((p.lon - lon) * kx, (p.lat - lat) * ky)
         fun p(a: V) = P(lat + a.y / ky, lon + a.x / kx)
-        val end = V(0.0, 0.0)
-
         val before = last
         if (before == null) return start(lat, lon, gpsBearing ?: 0.0, now)
         // Where the marker is on screen right now, and the way it came.
@@ -56,8 +58,18 @@ class MarkerPath {
         val way = lastWay.map(::v)
         val cur = along(way, length(way) * done)
         val curBearing = bearingAt(before.poses, done)
+        val lines = if (onRoad) roads.map { l -> l.map(::v) } else emptyList()
+        val went = speed * (now - startedAt).coerceIn(0L, 2000L) / 1000
+        // Grows and shrinks a bit at a time: the marker never rushes off, and never rolls back when you brake.
+        leading = if (!onRoad || lead <= 0) 0.0 else lead.coerceIn(max(0.0, leading - went * 0.9), leading + went * 0.5)
+        fun look() = if (leading > 0.5) ahead(V(0.0, 0.0), gpsBearing ?: curBearing, lines, leading, speed * 0.8) else emptyList()
+        var aheadWay = look()
+        // Just onto another road (an exit): catch up over a few moves, not in one rush.
+        val rush = aheadWay.lastOrNull()?.let { hypot(cur.x - it.x, cur.y - it.y) - (went * 2 + 8) } ?: 0.0
+        if (rush > 0) { leading = max(0.0, leading - rush); aheadWay = look() }
+        val end = aheadWay.lastOrNull() ?: V(0.0, 0.0)
         showing = curBearing
-        val gap = hypot(cur.x, cur.y)
+        val gap = hypot(cur.x - end.x, cur.y - end.y)
         if (gap > JUMP_M) return start(lat, lon, gpsBearing ?: curBearing, now)
         // After a turn off the lines the way behind is drawn straight back from the marker's own direction.
         val behind = if (afresh) listOf(v(back(p(cur), curBearing)), cur)
@@ -69,7 +81,7 @@ class MarkerPath {
         if (gap < 0.3) return go(listOf(cur, cur), listOf(curBearing, curBearing), behind, ms, now, ::p)
 
         val turnedBack = gpsBearing != null && diff(gpsBearing, curBearing) > 110
-        val route = if (onRoad) route(cur, end, roads.map { l -> l.map(::v) }, max(gap * 1.6 + 10, speed * ms / 1000 * 1.5 + 15)) else null
+        val route = if (onRoad) route(cur, end, lines, max(gap * 1.6 + 10, speed * ms / 1000 * 1.5 + 15)) else null
         if (route != null) {
             val out = bearing(route.first(), along(route, 3.0))
             if (diff(out, curBearing) < 100) {
@@ -79,21 +91,25 @@ class MarkerPath {
                 val len = length(route)
                 val n = steps(len)
                 val off = turn(chord(all, base, tail), curBearing)       // the small step from the last move, spread out
-                val poses = (1..n).map { i -> val s = len * i / n; chord(all, base + s, tail) + off * (1 - i.toDouble() / n) }
+                val poses = (1..n).map { i -> val s = len * i / n; facing(chord(all, base + s, tail) + off * (1 - i.toDouble() / n), route, s - len / n, s) }
                 return go(route, poses, behind, ms, now, ::p)
             }
             if (turnedBack) return blend(route, curBearing, gpsBearing!!, ms, now, ::p)      // U-turn on the same line
         }
-        if (!turnedBack && diff(bearing(cur, end), curBearing) > 120 && gap < 20)
+        val aim = if (aheadWay.size >= 2) bearing(aheadWay[aheadWay.size - 2], end) else gpsBearing ?: curBearing
+        // The spot is behind us on the same road (braking, GPS slipping back): wait for it.
+        if (!turnedBack && diff(bearing(cur, end), curBearing) > 120 && (gap < 20 || leading > 0 && gap < leading + 20) && (leading == 0.0 || diff(aim, curBearing) < 45))
             return go(listOf(cur, cur), listOf(curBearing, curBearing), behind, ms, now, ::p)
+        // Went a little past the turn: point into it first, then go on. Not backwards.
+        if (!turnedBack && leading > 0 && gap < 25 && diff(bearing(cur, end), curBearing) > 100)
+            return go(listOf(cur, cur), (1..8).map { curBearing + turn(curBearing, aim) * it / 8 }, listOf(cur), ms, now, ::p).also { afresh = true }
         // No road between the two: a soft curve from the old direction into the new one.
-        val aim = gpsBearing ?: curBearing
         return blend(curve(cur, curBearing, end, aim), curBearing, aim, ms, now, ::p)
     }
 
     private fun start(lat: Double, lon: Double, bearing: Double, now: Long): Move {
         val here = P(lat, lon)
-        lastWay = listOf(here, here); startedAt = now; afresh = false
+        lastWay = listOf(here, here); startedAt = now; afresh = false; leading = 0.0
         trail = listOf(back(here, bearing), here)
         return Move(listOf(Pose(lat, lon, bearing)), 300L).also { last = it }
     }
@@ -120,18 +136,68 @@ class MarkerPath {
         val len = length(way)
         val bearings = (1..n).map { i ->
             val even = from + turn(from, to) * i / n
-            // Never pointing away from where it's going: that looks like driving backwards.
-            val going = bearing(along(way, len * (i - 1) / n), along(way, len * i / n))
-            val off = turn(going, even)
-            if (i < n && abs(off) > 75) going + (if (off > 0) 75 else -75) else even
+            if (i < n) facing(even, way, len * (i - 1) / n, len * i / n) else even
         }
         return go(way, bearings, listOf(way.first()), ms, now, p).also { afresh = true }
     }
     private var afresh = false
 
+    /** [b], but never pointing away from where it goes on [way]: that looks like driving backwards. */
+    private fun facing(b: Double, way: List<V>, from: Double, to: Double): Double {
+        val going = bearing(along(way, from), along(way, to))
+        val off = turn(going, b)
+        return if (abs(off) > 75) going + (if (off > 0) 75 else -75) else b
+    }
+
     private fun steps(len: Double) = (len / 1.5).toInt().coerceIn(4, 30)
 
     // ---------------- the way along the roads ----------------
+
+    /**
+     * The way from [from] on along the road in direction [heading], [m] metres or up to a junction where
+     * the road doesn't simply go on (nobody knows yet which way you'll turn there). Round a bend only
+     * [inBends] metres: in a roundabout you may leave at any exit.
+     */
+    private fun ahead(from: V, heading: Double, lines: List<List<V>>, m: Double, inBends: Double): List<V> {
+        var line: List<V> = emptyList(); var i = 0; var step = 0; var best = Double.MAX_VALUE
+        var at = from
+        /** The piece passing within [near] metres of [p] that goes on straightest from [dir]. */
+        fun find(p: V, dir: Double, near: Double, most: Double): Boolean {
+            best = Double.MAX_VALUE
+            for (l in lines) for (k in 0 until l.size - 1) {
+                val (q, d) = toSegment(p, l[k], l[k + 1])
+                if (d > near) continue
+                for (s in intArrayOf(1, -1)) {
+                    val to = if (s == 1) l[k + 1] else l[k]
+                    if (hypot(to.x - q.x, to.y - q.y) < 0.5) continue            // ends right here: gets us nowhere
+                    val off = diff(dir, bearing(q, to))
+                    if (off < most && off + d * 5 < best) { best = off + d * 5; line = l; i = if (s == 1) k + 1 else k; step = s; at = q }
+                }
+            }
+            return best < Double.MAX_VALUE
+        }
+        if (!find(from, heading, 5.0, 60.0)) return emptyList()
+        val out = arrayListOf(at)
+        var left = m; var turned = 0.0; var before = bearing(at, line[i])
+        for (hop in 0 until 200) {
+            val to = line[i]; val d = hypot(to.x - at.x, to.y - at.y)
+            if (d > 0.05) {
+                val now = bearing(at, to); turned += turn(before, now); before = now
+                if (abs(turned) > 30) { left = min(left, inBends - (m - left)); if (left <= 0.0) return out }
+            }
+            if (d >= left) { out += V(at.x + (to.x - at.x) * left / d, at.y + (to.y - at.y) * left / d); return out }
+            val dir = if (d > 0.05) bearing(at, to) else bearing(out[out.size - 2], out.last())
+            if (d > 0.05) out += to
+            left -= d; at = to
+            val n = i + step
+            if (n in line.indices) {
+                // A sharp corner: go on only when the road has no other way to go there.
+                if (diff(dir, bearing(to, line[n])) > 40 && lines.count { l -> l !== line && l.any { hypot(it.x - to.x, it.y - to.y) < 2 } } > 0) return out
+                i = n
+            } else if (!find(to, dir, 2.0, 40.0)) return out
+        }
+        return out
+    }
 
     private class Node(val at: V) { val to = ArrayList<Pair<Node, Double>>(4); var cost = Double.MAX_VALUE; var from: Node? = null }
 
