@@ -232,7 +232,8 @@ class DriveHud(private val context: Context, private val root: FrameLayout, show
         val r = roadName.scaleX
         var x = arrowX - roadName.width / 2f
         // fixed gap under the arrow's bottom edge, moved by Settings > Sizes > Road name height
-        var y = arrowY + arrowHalfPx + dp(ROAD_NAME_GAP_DP) - dp(nameMoveDp.toFloat())
+        var y = arrowY + arrowHalfPx + dp(ROAD_NAME_GAP_DP)
+        val move = dp(nameMoveDp.toFloat())
         if (car && root.width > 0) {
             // The part of the car screen we can use (root's padding = Android Auto's own buttons and cards).
             val edge = dp(NAME_EDGE_DP).toFloat()
@@ -243,11 +244,12 @@ class DriveHud(private val context: Context, private val root: FrameLayout, show
             if (roadName.maxWidth != maxW) roadName.maxWidth = maxW
             // Keep the whole pill on the screen (small split screen: the arrow sits low).
             val visW = roadName.width * r; val visH = roadName.height * r
-            y = y.coerceAtMost(maxY - visH)
+            // Moved from where it really is, so a move up always shows, also when the screen's edge holds it.
+            y = (y.coerceAtMost(maxY - visH) - move).coerceAtMost(maxY - visH)
             val left = arrowX - visW / 2     // the pill scales from its centre
             if (left < minX) x += minX - left
             else if (left + visW > maxX) x -= left + visW - maxX
-        }
+        } else y -= move
         roadName.x = x
         roadName.y = y
         placeCarSpeed()

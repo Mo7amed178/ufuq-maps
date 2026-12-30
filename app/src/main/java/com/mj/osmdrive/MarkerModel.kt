@@ -216,7 +216,9 @@ class MarkerModel private constructor(private val tris: FloatArray, private val 
         private fun rows(vararg r: List<Double>) = Array(r.size) { i -> FloatArray(r[i].size) { k -> r[i][k].toFloat() } }
         private fun l(vararg v: Double) = v.toList()
 
-        private const val AXLE = 1.42f
+        /** The cars are drawn shorter than real ones, or they'd reach far down the screen (the wheels stay round). */
+        private const val LENGTH = 0.85f
+        private const val AXLE = 1.42f * LENGTH
 
         val SEDAN: MarkerModel by lazy { car(Car(
             body = rows(l(-2.32, .66, .38, .6), l(-2.24, .82, .3, .7), l(-2.0, .9, .25, .78), l(-1.4, .93, .24, .85), l(-.8, .94, .24, .9), l(.4, .94, .24, .94),
@@ -255,17 +257,18 @@ class MarkerModel private constructor(private val tris: FloatArray, private val 
 
         private fun car(o: Car): MarkerModel {
             val b = Builder()
-            b.loft(o.body, 4.5, BODY); b.loft(o.glass, 5.0, GLASS); b.loft(o.roof, 4.0, BODY)
+            fun short(rows: Array<FloatArray>) = Array(rows.size) { i -> rows[i].copyOf().also { it[0] *= LENGTH } }
+            b.loft(short(o.body), 4.5, BODY); b.loft(short(o.glass), 5.0, GLASS); b.loft(short(o.roof), 4.0, BODY)
             for (s in listOf(-1f, 1f)) {
-                for (z in o.pillars) b.box(BODY, s * (o.halfGlass - .035f), o.pillarY, z, .05f, o.pillarH, .09f, s * o.lean)
+                for (z in o.pillars) b.box(BODY, s * (o.halfGlass - .035f), o.pillarY, z * LENGTH, .05f, o.pillarH, .09f, s * o.lean)
                 for (z in listOf(-AXLE, AXLE)) { b.wheel(BLACK, s * o.wheelX, o.wheelR, z, o.wheelR, .26f); b.wheel(RIM, s * o.wheelX, o.wheelR, z, o.wheelR * .62f, .28f) }
-                b.box(LAMP, s * o.lampX, o.frontY, o.frontZ, .36f, .12f, .12f)
-                b.box(STOP, s * o.lampX, o.rearY, o.rearZ, o.rearW, o.rearH, .1f)
-                b.box(BODY, s * (o.halfGlass + .17f), o.mirrorY, o.mirrorZ, .2f, .14f, .16f)
-                if (o.rails > 0) b.box(BLACK, s * .62f, o.rails, .45f, .06f, .06f, 1.9f)
+                b.box(LAMP, s * o.lampX, o.frontY, o.frontZ * LENGTH, .36f, .12f, .12f)
+                b.box(STOP, s * o.lampX, o.rearY, o.rearZ * LENGTH, o.rearW, o.rearH, .1f)
+                b.box(BODY, s * (o.halfGlass + .17f), o.mirrorY, o.mirrorZ * LENGTH, .2f, .14f, .16f)
+                if (o.rails > 0) b.box(BLACK, s * .62f, o.rails, .45f * LENGTH, .06f, .06f, 1.9f * LENGTH)
             }
-            b.box(WHITE, 0f, o.rearY - .2f, o.rearZ + .06f, .42f, .13f, .08f)
-            return b.build(-AXLE, 2 * AXLE, AXLE + 2.32f)
+            b.box(WHITE, 0f, o.rearY - .2f, o.rearZ * LENGTH + .06f, .42f, .13f, .08f)
+            return b.build(-AXLE, 2 * AXLE, AXLE + 2.32f * LENGTH)
         }
     }
 }
