@@ -69,6 +69,7 @@ layers:
           - key: maxspeed
           - key: oneway
           - key: lanes
+          - key: surface                       # dirt roads: drawn dashed, never in traffic colours
           - key: bridge
           - key: tunnel
       - source: osm

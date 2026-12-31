@@ -45,6 +45,10 @@ class Settings(context: Context) {
     var traffic: Boolean
         get() = prefs.getBoolean("traffic", true)
         set(v) = prefs.edit().putBoolean("traffic", v).apply()
+    /** Traffic colours fill the whole road; off: a thinner line in its middle, the road's own colour shows beside it. */
+    var trafficFull: Boolean
+        get() = prefs.getBoolean("traffic_full", false)
+        set(v) = prefs.edit().putBoolean("traffic_full", v).apply()
     /** Car: blue name plates on the next streets that join your road. */
     var streetSigns: Boolean
         get() = prefs.getBoolean("street_signs", true)
@@ -86,8 +90,10 @@ class Settings(context: Context) {
     /** Map look, phone and car apart: a [MapTheme] name or [MapTheme.AUTO]. Night by default. */
     fun mapLook(car: Boolean): String = prefs.getString(if (car) "look_car" else "look_phone", MapTheme.NIGHT.name) ?: MapTheme.NIGHT.name
     fun setMapLook(car: Boolean, v: String) = prefs.edit().putString(if (car) "look_car" else "look_phone", v).apply()
-    /** With Auto: the look used at night (Night by default). */
-    fun autoNight(car: Boolean): MapTheme = MapTheme.of(prefs.getString(if (car) "look_night_car" else "look_night_phone", null))
+    /** The look used by day and at night with Auto (Day and Night by default); a look of the other kind is ignored. */
+    fun autoDay(car: Boolean): MapTheme = MapTheme.of(prefs.getString(if (car) "look_day_car" else "look_day_phone", null), MapTheme.DAY).takeIf { it.light } ?: MapTheme.DAY
+    fun setAutoDay(car: Boolean, t: MapTheme) = prefs.edit().putString(if (car) "look_day_car" else "look_day_phone", t.name).apply()
+    fun autoNight(car: Boolean): MapTheme = MapTheme.of(prefs.getString(if (car) "look_night_car" else "look_night_phone", null)).takeIf { !it.light } ?: MapTheme.NIGHT
     fun setAutoNight(car: Boolean, t: MapTheme) = prefs.edit().putString(if (car) "look_night_car" else "look_night_phone", t.name).apply()
 
     /** What shows where you are, phone and car apart, and the colour of the 3D shapes. */
@@ -295,14 +301,18 @@ class MapLook(context: Context, private val style: Style, private val settings: 
             org.maplibre.android.style.layers.PropertyFactory.fillOutlineColor(t.buildingEdge))
         style.getLayerAs<org.maplibre.android.style.layers.FillExtrusionLayer>("buildings-3d")?.setProperties(
             org.maplibre.android.style.layers.PropertyFactory.fillExtrusionColor(t.building3d))
-        val casing = Expression.Converter.convert("""["match",["get","highway"],
+        // Dirt roads: see-through here (the road stays findable for its name and your position), drawn dashed by their own layers.
+        val clear = "rgba(0,0,0,0)"
+        val casing = Expression.Converter.convert("""["case",${MapTheme.DIRT},"$clear",["match",["get","highway"],
             ["motorway","motorway_link","trunk","trunk_link","primary","primary_link","secondary","secondary_link"],
-            "${t.casingMain}","${t.casingMinor}"]""")
-        val fill = Expression.Converter.convert("""["match",["get","highway"],
+            "${t.casingMain}","${t.casingMinor}"]]""")
+        val fill = Expression.Converter.convert("""["case",${MapTheme.DIRT},"$clear",["match",["get","highway"],
             ["motorway","motorway_link","trunk","trunk_link"],"${t.roadTop}",
             ["primary","primary_link"],"${t.roadPrimary}",
             ["secondary","secondary_link","tertiary","tertiary_link"],"${t.roadSecondary}",
-            "${t.roadOther}"]""")
+            "${t.roadOther}"]]""")
+        for (id in DIRT_LAYERS) style.getLayerAs<org.maplibre.android.style.layers.LineLayer>(id)?.setProperties(
+            org.maplibre.android.style.layers.PropertyFactory.lineColor(t.dirt))
         for (id in CASING_LAYERS) style.getLayerAs<org.maplibre.android.style.layers.LineLayer>(id)?.setProperties(
             org.maplibre.android.style.layers.PropertyFactory.lineColor(casing))
         for (id in ROAD_LAYERS) style.getLayerAs<org.maplibre.android.style.layers.LineLayer>(id)?.setProperties(
@@ -325,6 +335,7 @@ class MapLook(context: Context, private val style: Style, private val settings: 
         private val NAME_LAYERS = listOf("road-names", "my-edits-names", "places")
         private val CASING_LAYERS = listOf("roads-casing", "my-edits-casing")
         private val ROAD_LAYERS = listOf("roads", "my-edits-roads")
+        private val DIRT_LAYERS = listOf("roads-dirt", "my-edits-dirt")
         const val SPLIT = 100_000L
         val ICON_LAYERS = listOf("hazard-icons-main", "hazard-icons-minor", "my-edits-icons")
         /** Same as the size Incidents sets on its layer. */
@@ -554,17 +565,30 @@ class SettingsPanel(
             lookCar = it == "car"; rebuild()
         })
         val look = settings.mapLook(car)
-        card(*(listOf(MapTheme.AUTO to "Auto (day / night)") + MapTheme.entries.map { it.name to it.label })
-            .map { (key, label) -> pickRow(label, swatch(key, car), key == look) { settings.setMapLook(car, key); rebuild() } }
-            .toTypedArray())
-        if (look == MapTheme.AUTO) {
-            list.addView(title("At night (Auto)"))
-            val night = settings.autoNight(car)
-            card(*MapTheme.nights.map { t -> pickRow(t.label, swatch(t.name, car), t == night) { settings.setAutoNight(car, t); rebuild() } }
-                .toTypedArray())
+        // One look all the time is saved by its own name; Auto keeps a day and a night one.
+        val auto = look == MapTheme.AUTO
+        val now = MapTheme.of(look)
+        val day = if (!auto && now.light) now else settings.autoDay(car)
+        val night = if (!auto && !now.light) now else settings.autoNight(car)
+        card(choice(listOf("auto" to "Auto", "day" to "Day", "night" to "Night"), if (auto) "auto" else if (now.light) "day" else "night") {
+            settings.setAutoDay(car, day); settings.setAutoNight(car, night)
+            settings.setMapLook(car, when (it) { "auto" -> MapTheme.AUTO; "day" -> day.name; else -> night.name })
+            rebuild()
+        })
+        // The cards show traffic as it's drawn on the map: thin, whole road, or none when it's off.
+        val traffic = if (settings.trafficOn) settings.trafficFull else null
+        fun looks(all: List<MapTheme>, picked: MapTheme, save: (MapTheme) -> Unit) =
+            tiles(all, { it == picked }, { it.label }, { lookView(it, traffic) }) { save(it); if (!auto) settings.setMapLook(car, it.name); rebuild() }
+        if (auto || now.light) {
+            list.addView(title("Day look"))
+            looks(MapTheme.days, day) { settings.setAutoDay(car, it) }
+        }
+        if (auto || !now.light) {
+            list.addView(title("Night look"))
+            looks(MapTheme.nights, night) { settings.setAutoNight(car, it) }
         }
         list.addView(note(if (car) "Auto: follows the car's own day and night (its lights)."
-            else "Auto: Day from sunrise to sunset, worked out on the phone from your location. Nothing is sent."))
+            else "Auto: day look from sunrise to sunset, worked out on the phone from your location. Nothing is sent."))
     }
 
     private fun markerLabel(car: Boolean) = settings.marker(car).let {
@@ -577,23 +601,7 @@ class SettingsPanel(
         card(choice(listOf("phone" to "📱  Phone", "car" to "🚗  Car"), if (car) "car" else "phone") { markerCar = it == "car"; rebuild() })
         val picked = settings.marker(car); val color = settings.markerColor(car)
         list.addView(title("Shape"))
-        val tiles = MarkerShape.entries.map { s ->
-            LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                setPadding(dp(6f), dp(10f), dp(6f), dp(8f))
-                background = rounded(CARD, 14f).apply { setStroke(dp(2f), if (s == picked) 0xFF8FB8FF.toInt() else CARD) }
-                addView(markerView(s, color), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(96f)))
-                addView(TextView(context).apply {
-                    text = if (s == picked) "✓  ${s.label}" else s.label
-                    textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(0, dp(6f), 0, 0)
-                })
-                setOnClickListener { settings.setMarker(car, s); rebuild(); onChange() }
-            }
-        }
-        for (pair in tiles.chunked(2)) list.addView(LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            pair.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = dp(10f) }) }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f) })
+        tiles(MarkerShape.entries, { it == picked }, { it.label }, { markerView(it, color) to dp(96f) }) { settings.setMarker(car, it); rebuild() }
         if (picked == MarkerShape.ARROW) list.addView(note("The arrow keeps its own colour. The other shapes come in ${MarkerColor.entries.size} colours."))
         else {
             list.addView(title("Colour"))
@@ -610,6 +618,28 @@ class SettingsPanel(
             })
         }
         list.addView(note("Its size is in Sizes."))
+    }
+
+    /** Pick-one cards, two in a row: a picture (with its height), the name under it, a frame and a tick on the picked one. */
+    private fun <T> tiles(all: List<T>, isPicked: (T) -> Boolean, label: (T) -> String, picture: (T) -> Pair<View, Int>, onPick: (T) -> Unit) {
+        val cards = all.map { s ->
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
+                background = rounded(CARD, 14f).apply { setStroke(dp(2f), if (isPicked(s)) 0xFF8FB8FF.toInt() else CARD) }
+                val (view, height) = picture(s)
+                addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, height))
+                addView(TextView(context).apply {
+                    text = if (isPicked(s)) "✓  ${label(s)}" else label(s)
+                    textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(0, dp(6f), 0, 0)
+                })
+                setOnClickListener { onPick(s); onChange() }
+            }
+        }
+        for (pair in cards.chunked(2)) list.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            pair.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = dp(10f) }) }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10f) })
     }
 
     /** Picture of a shape as you see it while driving. */
@@ -629,43 +659,32 @@ class SettingsPanel(
 
     private fun lookLabel(key: String) = if (key == MapTheme.AUTO) "Auto" else MapTheme.of(key).label
 
-    /** Small map-colour square for a look (Auto: half Day, half the night look). */
-    private fun swatch(key: String, car: Boolean): View = object : View(context) {
-        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    /** A look's small map, see [LookPicture]; as high as its width asks for. */
+    private fun lookView(t: MapTheme, traffic: Boolean?): Pair<View, Int> = object : View(context) {
+        private val shapes = LookPicture.shapes(t, traffic)
+        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = android.graphics.Paint.Join.ROUND }
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+            val w = MeasureSpec.getSize(widthSpec)
+            setMeasuredDimension(w, (w * LookPicture.H / LookPicture.W).toInt())
+        }
         override fun onDraw(c: android.graphics.Canvas) {
-            val w = width.toFloat(); val h = height.toFloat()
-            fun draw(t: MapTheme, l: Float, r: Float) {
-                c.save(); c.clipRect(l, 0f, r, h)
-                p.style = android.graphics.Paint.Style.FILL; p.color = Color.parseColor(t.bg); c.drawRect(0f, 0f, w, h, p)
-                p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = h * 0.22f
-                p.color = Color.parseColor(t.casingMain); c.drawLine(w * 0.15f, h, w * 0.65f, 0f, p)
-                p.strokeWidth = h * 0.15f; p.color = Color.parseColor(t.roadTop); c.drawLine(w * 0.15f, h, w * 0.65f, 0f, p)
-                p.strokeWidth = h * 0.08f; p.color = Color.parseColor(t.roadOther); c.drawLine(0f, h * 0.35f, w, h * 0.55f, p)
-                c.restore()
+            c.scale(width / LookPicture.W, height / LookPicture.H)
+            for (s in shapes) {
+                p.color = Color.parseColor(s.color); p.strokeWidth = s.width
+                p.style = if (s.fill) android.graphics.Paint.Style.FILL else android.graphics.Paint.Style.STROKE
+                p.pathEffect = if (s.dash) android.graphics.DashPathEffect(floatArrayOf(5f, 3.5f), 0f) else null
+                c.drawPath(android.graphics.Path().apply {
+                    moveTo(s.xy[0], s.xy[1])
+                    for (i in 2 until s.xy.size step 2) lineTo(s.xy[i], s.xy[i + 1])
+                    if (s.fill) close()
+                }, p)
             }
-            if (key == MapTheme.AUTO) { draw(MapTheme.DAY, 0f, w / 2); draw(settings.autoNight(car), w / 2, w) }
-            else draw(MapTheme.of(key), 0f, w)
         }
     }.apply {
         clipToOutline = true
-        background = rounded(0xFF000000.toInt(), 6f)
+        background = rounded(0xFF000000.toInt(), 10f)
         outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-    }
-
-    /** One row of a pick-one list: swatch, label, a tick on the picked one. */
-    private fun pickRow(label: String, swatch: View, picked: Boolean, onPick: () -> Unit): View =
-        LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10f), 0, dp(10f))
-            addView(swatch, LinearLayout.LayoutParams(dp(44f), dp(30f)).apply { rightMargin = dp(14f) })
-            addView(TextView(context).apply { text = label; textSize = 16f; setTextColor(Color.WHITE) },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(TextView(context).apply {
-                text = if (picked) "✓" else ""; textSize = 18f; setTextColor(0xFF8FB8FF.toInt())
-                typeface = Typeface.DEFAULT_BOLD
-            })
-            setOnClickListener { onPick(); onChange() }
-        }
+    } to LinearLayout.LayoutParams.WRAP_CONTENT
 
     /** "Change" was tapped: show the key steps although a key is saved. */
     private var changingKey = false
@@ -686,6 +705,10 @@ class SettingsPanel(
         card(
             row(null, "🚦", "Traffic colours", settings.traffic) { settings.traffic = it },
         )
+        // Drawn on the phone's own look (Auto: its day one).
+        val look = settings.mapLook(false).let { if (it == MapTheme.AUTO) settings.autoDay(false) else MapTheme.of(it) }
+        tiles(listOf(false, true), { it == settings.trafficFull }, { if (it) "Whole road" else "Thin line" }, { lookView(look, it) }) { settings.trafficFull = it; rebuild() }
+        list.addView(note("Yellow: slow. Red: heavy. Dark red: almost stopped. No colour: the road is clear."))
         list.addView(title("Incidents"))
         card(*settings.incidentKinds.map { signRow(it) }.toTypedArray())
         list.addView(note("Alerts only when it's on your road, in your direction. Turn Map off for all of them and TomTom isn't asked: no requests are used."))

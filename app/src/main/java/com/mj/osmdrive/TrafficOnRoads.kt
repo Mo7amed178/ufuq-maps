@@ -5,13 +5,11 @@ import android.os.Handler
 import android.os.Looper
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.expressions.Expression.get
-import org.maplibre.android.style.expressions.Expression.interpolate
-import org.maplibre.android.style.expressions.Expression.linear
 import org.maplibre.android.style.expressions.Expression.literal
 import org.maplibre.android.style.expressions.Expression.match
 import org.maplibre.android.style.expressions.Expression.stop
-import org.maplibre.android.style.expressions.Expression.zoom
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
@@ -41,7 +39,8 @@ import kotlin.math.min
  *
  * TomTom's traffic lines are loaded but never drawn. Every few seconds the app looks at the
  * OSM roads on screen, finds the TomTom line running alongside each piece of road in the same
- * driving direction, and paints that OSM piece green / orange / red / dark red.
+ * driving direction, and paints that OSM piece yellow / red / dark red. Clear roads get no colour,
+ * and dirt roads never do (a TomTom road close by would colour them).
  * TomTom lines run in the direction of travel (checked on King Fahd Road), so each side of a
  * divided road gets its own colour.
  */
@@ -63,13 +62,21 @@ class TrafficOnRoads(
 
     // ---------------- on / off ----------------
 
-    private var edge = false
+    private var full = false
 
-    /** Light map looks: a thin dark edge so the traffic colours stand out on white roads. */
-    fun setEdge(on: Boolean) {
-        if (on == edge) return
-        edge = on
-        style.getLayer(EDGE_LAYER)?.setProperties(visibility(if (on) Property.VISIBLE else Property.NONE))
+    /** Colours over the whole road, or (default) a thinner line in its middle. */
+    fun setFull(on: Boolean) {
+        if (on == full) return
+        full = on
+        style.getLayer(OUT_LAYER)?.setProperties(lineWidth(width()))
+        style.getLayer(EDGE_LAYER)?.setProperties(lineWidth(width(extra = 3.0)), visibility(if (on) Property.NONE else Property.VISIBLE))
+    }
+
+    /** Follows the road widths in drive_style.json: the whole road, or about half of it. */
+    private fun width(extra: Double = 0.0): Expression {
+        val (far, near) = if (full) listOf(2.0, 1.0, 1.0) to listOf(26.0, 20.0, 13.0) else listOf(1.4, 1.0, 1.0) to listOf(14.0, 11.0, 8.0)
+        fun at(w: List<Double>, add: Double) = """["match",["get","road"],"top",${w[0] + add},"main",${w[1] + add},${w[2] + add}]"""
+        return Expression.Converter.convert("""["interpolate",["exponential",1.5],["zoom"],8,${at(far, extra / 4)},18,${at(near, extra)}]""")
     }
 
     fun setEnabled(on: Boolean) {
@@ -80,12 +87,10 @@ class TrafficOnRoads(
             if (style.getSource(OUT_SOURCE) == null) style.addSource(outSource)
             if (style.getLayer(OUT_LAYER) == null) {
                 val layer = LineLayer(OUT_LAYER, OUT_SOURCE).withProperties(
-                    lineColor(match(get("lvl"), literal("#2ECC71"),
-                        stop("slow", "#F5A623"),
-                        stop("heavy", "#E74C3C"),
-                        stop("jam", "#8B1A1A"))),
-                    lineWidth(interpolate(linear(), zoom(),
-                        stop(10, 1.5f), stop(14, 3.5f), stop(16, 6f), stop(18, 12f))),
+                    lineColor(match(get("lvl"), literal(MapTheme.SLOW),
+                        stop("heavy", MapTheme.HEAVY),
+                        stop("jam", MapTheme.JAM))),
+                    lineWidth(width()),
                     lineCap(Property.LINE_CAP_ROUND),
                     lineJoin(Property.LINE_JOIN_ROUND),
                 )
@@ -95,14 +100,13 @@ class TrafficOnRoads(
                 if (above != null) style.addLayerBelow(layer, above) else style.addLayer(layer)
             }
             if (style.getLayer(EDGE_LAYER) == null) {
-                // Thin dark edge under the traffic colours, shown on light map looks only (see setEdge).
+                // Thin dark edge under the traffic colours, so they stand out on every road colour (thin line only).
                 style.addLayerBelow(LineLayer(EDGE_LAYER, OUT_SOURCE).withProperties(
                     lineColor("rgba(0,0,0,0.45)"),
-                    lineWidth(interpolate(linear(), zoom(),
-                        stop(10, 2.5f), stop(14, 5f), stop(16, 8f), stop(18, 15f))),
+                    lineWidth(width(extra = 3.0)),
                     lineCap(Property.LINE_CAP_ROUND),
                     lineJoin(Property.LINE_JOIN_ROUND),
-                    visibility(if (edge) Property.VISIBLE else Property.NONE),
+                    visibility(if (full) Property.NONE else Property.VISIBLE),
                 ), OUT_LAYER)
             }
             lastPrint = ""
@@ -301,8 +305,11 @@ class TrafficOnRoads(
         }
     }
 
+    /** One OSM road: its line, oneway (1 = along, -1 = against, 0 = both) and its width group (see [width]). */
+    private class Road(val line: List<Point>, val oneway: Int, val group: String)
+
     /** Plain numbers out of the map's features (background thread). */
-    private fun plain(ttFeatures: List<Feature>, osmFeatures: List<Feature>): Pair<List<DoubleArray>, List<Pair<List<Point>, Int>>> {
+    private fun plain(ttFeatures: List<Feature>, osmFeatures: List<Feature>): Pair<List<DoubleArray>, List<Road>> {
         val tt = ArrayList<DoubleArray>()          // lat1, lon1, lat2, lon2, level
         for (f in ttFeatures) {
             val level = f.getNumberProperty("traffic_level")?.toDouble() ?: continue
@@ -311,22 +318,26 @@ class TrafficOnRoads(
                 tt.add(doubleArrayOf(a.latitude(), a.longitude(), b.latitude(), b.longitude(), level))
             }
         }
-        val osm = ArrayList<Pair<List<Point>, Int>>()  // line, oneway (1 = along, -1 = against, 0 = both)
+        val osm = ArrayList<Road>()
         for (f in osmFeatures) {
+            fun tag(k: String) = f.properties()?.get(k)?.takeIf { !it.isJsonNull }?.asString
+            val highway = tag("highway")
+            if (highway in NO_TRAFFIC || highway in SMALL && tag("surface") in UNPAVED) continue
+            val group = when (highway) { "motorway", "trunk" -> "top"; "primary", "secondary" -> "main"; else -> "other" }
             val ow = when (f.properties()?.get("oneway")?.takeIf { !it.isJsonNull }?.asString) {
                 "yes", "true", "1" -> 1
                 "-1", "reverse" -> -1
                 else -> if (f.properties()?.get("highway")?.asString?.endsWith("_link") == true ||
                     f.properties()?.get("highway")?.asString == "motorway") 1 else 0
             }
-            for (line in RoadInfo.lines(f)) osm.add(line to ow)
+            for (line in RoadInfo.lines(f)) osm.add(Road(line, ow, group))
         }
         return tt to osm
     }
 
     // ---------------- the matching itself (background thread) ----------------
 
-    private fun match(input: Pair<List<DoubleArray>, List<Pair<List<Point>, Int>>>, refLat: Double): FeatureCollection {
+    private fun match(input: Pair<List<DoubleArray>, List<Road>>, refLat: Double): FeatureCollection {
         val (tt, osm) = input
         val kx = 111_320.0 * cos(Math.toRadians(refLat)); val ky = 110_540.0
         // TomTom segments in metres + a grid for fast "what is near here" lookups.
@@ -371,11 +382,12 @@ class TrafficOnRoads(
         }
 
         val out = ArrayList<Feature>()
-        for ((line, oneway) in osm) {
+        for (road in osm) {
+            val line = road.line; val oneway = road.oneway
             var run = ArrayList<Point>(); var runLvl: String? = null
             fun flush() {
                 if (runLvl != null && run.size >= 2) {
-                    out.add(Feature.fromGeometry(LineString.fromLngLats(run)).also { it.addStringProperty("lvl", runLvl) })
+                    out.add(Feature.fromGeometry(LineString.fromLngLats(run)).also { it.addStringProperty("lvl", runLvl); it.addStringProperty("road", road.group) })
                 }
                 run = ArrayList(); runLvl = null
             }
@@ -389,7 +401,7 @@ class TrafficOnRoads(
                 for (p in 0 until pieces) {
                     val t0 = p.toDouble() / pieces; val t1 = (p + 1).toDouble() / pieces
                     val mx = ax + (bx - ax) * (t0 + t1) / 2; val my = ay + (by - ay) * (t0 + t1) / 2
-                    val lvl = levelAt(mx, my, dir, oneway)?.let { classOf(it) }
+                    val lvl = levelAt(mx, my, dir, oneway)?.let { classOf(it) }?.takeIf { it != "free" }   // clear: no colour
                     val p0 = Point.fromLngLat(a.longitude() + (b.longitude() - a.longitude()) * t0, a.latitude() + (b.latitude() - a.latitude()) * t0)
                     val p1 = Point.fromLngLat(a.longitude() + (b.longitude() - a.longitude()) * t1, a.latitude() + (b.latitude() - a.latitude()) * t1)
                     if (lvl != runLvl) { flush(); if (lvl != null) { runLvl = lvl; run.add(p0) } }
@@ -428,6 +440,11 @@ class TrafficOnRoads(
         private const val OUT_SOURCE = "traffic-osm"
         private const val OUT_LAYER = "traffic-osm"
         private const val EDGE_LAYER = "traffic-osm-edge"
+        /** TomTom has no traffic for these; a road beside them would colour them. */
+        private val NO_TRAFFIC = setOf("track", "service", "footway", "path", "cycleway", "pedestrian", "steps", "bridleway", "corridor")
+        /** Small roads with one of these surfaces are dirt roads (same list as [MapTheme.DIRT]). */
+        private val SMALL = setOf("residential", "unclassified", "living_street", "road")
+        private val UNPAVED = setOf("unpaved", "dirt", "ground", "earth", "sand", "gravel", "fine_gravel", "compacted", "mud", "pebblestone", "grass", "rock")
         private const val REFRESH_MS = 120_000L
         private const val CELL = 40.0        // grid cell, metres
         private const val MAX_DIST = 28.0    // TomTom line may be this far from the OSM road

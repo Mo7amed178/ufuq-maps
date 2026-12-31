@@ -74,7 +74,7 @@ object SettingsBackup {
 
     /** What a setting holds; null = not a setting (e.g. when the map changes were last refreshed). */
     private fun kind(key: String): Kind? = when {
-        key in setOf("traffic", "street_signs", "fuel_tiles", "buildings3d", "auto_zoom", "incidents") ||
+        key in setOf("traffic", "traffic_full", "street_signs", "fuel_tiles", "buildings3d", "auto_zoom", "incidents") ||
             key.startsWith("show_") || key.startsWith("alert_") -> Kind.SWITCH
         key.startsWith("size_") -> Kind.SIZE
         key in setOf("zoom_offset", "car_zoom_offset", "car_fixed_zoom", "fixed_zoom") -> Kind.ZOOM

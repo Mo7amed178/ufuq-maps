@@ -62,6 +62,187 @@
    }
   },
   {
+   "id": "roads-dirt",
+   "type": "line",
+   "source": "osm",
+   "source-layer": "roads",
+   "filter": [
+    "any",
+    [
+     "==",
+     [
+      "get",
+      "highway"
+     ],
+     "track"
+    ],
+    [
+     "all",
+     [
+      "in",
+      [
+       "get",
+       "highway"
+      ],
+      [
+       "literal",
+       [
+        "residential",
+        "unclassified",
+        "living_street",
+        "service",
+        "road"
+       ]
+      ]
+     ],
+     [
+      "in",
+      [
+       "coalesce",
+       [
+        "get",
+        "surface"
+       ],
+       ""
+      ],
+      [
+       "literal",
+       [
+        "unpaved",
+        "dirt",
+        "ground",
+        "earth",
+        "sand",
+        "gravel",
+        "fine_gravel",
+        "compacted",
+        "mud",
+        "pebblestone",
+        "grass",
+        "rock"
+       ]
+      ]
+     ]
+    ]
+   ],
+   "paint": {
+    "line-color": "#8a7855",
+    "line-dasharray": [
+     2,
+     1.4
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     8,
+     1,
+     18,
+     9
+    ]
+   }
+  },
+  {
+   "id": "my-edits-dirt",
+   "type": "line",
+   "source": "my-edits",
+   "filter": [
+    "all",
+    [
+     "==",
+     [
+      "geometry-type"
+     ],
+     "LineString"
+    ],
+    [
+     "any",
+     [
+      "==",
+      [
+       "get",
+       "highway"
+      ],
+      "track"
+     ],
+     [
+      "all",
+      [
+       "in",
+       [
+        "get",
+        "highway"
+       ],
+       [
+        "literal",
+        [
+         "residential",
+         "unclassified",
+         "living_street",
+         "service",
+         "road"
+        ]
+       ]
+      ],
+      [
+       "in",
+       [
+        "coalesce",
+        [
+         "get",
+         "surface"
+        ],
+        ""
+       ],
+       [
+        "literal",
+        [
+         "unpaved",
+         "dirt",
+         "ground",
+         "earth",
+         "sand",
+         "gravel",
+         "fine_gravel",
+         "compacted",
+         "mud",
+         "pebblestone",
+         "grass",
+         "rock"
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   "paint": {
+    "line-color": "#8a7855",
+    "line-dasharray": [
+     2,
+     1.4
+    ],
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     8,
+     1,
+     18,
+     9
+    ]
+   }
+  },
+  {
    "id": "roads-casing",
    "type": "line",
    "source": "osm",

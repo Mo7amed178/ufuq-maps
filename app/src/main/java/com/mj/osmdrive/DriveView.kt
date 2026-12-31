@@ -139,6 +139,7 @@ class DriveView(
             shownKey = settings.tomtomKey
             traffic?.setEnabled(false); incidents?.setEnabled(false)
         }
+        traffic?.setFull(settings.trafficFull)
         traffic?.setEnabled(settings.trafficOn)
         incidents?.setEnabled(settings.incidentsOn)
         incidents?.draw()
@@ -166,15 +167,14 @@ class DriveView(
         val pick = settings.mapLook(isCar)
         if (pick != MapTheme.AUTO) return MapTheme.of(pick)
         val day = carIsDark?.let { !it() } ?: SunTimes.isDay(sunLat, sunLon)
-        return if (day) MapTheme.DAY else settings.autoNight(isCar)
+        return if (day) settings.autoDay(isCar) else settings.autoNight(isCar)
     }
 
-    /** Colours the map, traffic edge and arrow for the wanted look; does nothing if it's already shown. */
+    /** Colours the map and the arrow for the wanted look; does nothing if it's already shown. */
     fun applyTheme() {
         themeCheckedAt = System.currentTimeMillis()
         val t = wantedTheme()
         look?.applyTheme(t)
-        traffic?.setEdge(t.light)
         if (t == theme) return
         val lightChanged = theme?.light != t.light
         theme = t
