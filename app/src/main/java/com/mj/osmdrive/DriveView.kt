@@ -60,8 +60,27 @@ class DriveView(
     private var destroyed = false
 
     /** Settings changed on the phone -> apply here too (also on the car screen). */
-    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        mapView.post { if (!destroyed) applySettings() }
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != null && Settings.isSizeKey(key)) {
+            if (Settings.isSizeKey(key, isCar)) sizeChanged(slow = key.endsWith("_${SizeItem.SIGNS.name}") || key.endsWith("_${SizeItem.ARROW.name}"))
+        } else mapView.post { if (!destroyed) applySettings() }
+    }
+
+    private var sizesWaiting = false
+    private val applyNewSizes = Runnable {
+        sizesWaiting = false
+        if (!destroyed) { applySizes(); look?.applySignSize() }
+    }
+
+    /**
+     * Settings > Sizes changed: only the sizes, not every setting (that held up the − / + buttons).
+     * Quick taps and drags share one update with the latest size; [slow] ones (the map redraws its
+     * signs or the marker) come at most every 120 ms.
+     */
+    private fun sizeChanged(slow: Boolean) {
+        if (sizesWaiting) return
+        sizesWaiting = true
+        mapView.postDelayed(applyNewSizes, if (slow) 120L else 0L)
     }
 
     init {

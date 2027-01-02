@@ -129,6 +129,13 @@ class Settings(context: Context) {
     /** Places (fuel stations): map only, no alert. */
     val placeKinds get() = HazardKind.entries.filter { it.isPlace }
     val incidentKinds get() = HazardKind.entries.filter { it.isIncident }
+
+    companion object {
+        /** A size saved by [setSize], for any screen. */
+        fun isSizeKey(key: String) = key.startsWith("size_")
+        /** A size of this screen (phone or car). */
+        fun isSizeKey(key: String, car: Boolean) = key.startsWith(if (car) "size_car_" else "size_phone_")
+    }
 }
 
 /**
@@ -264,16 +271,8 @@ class MapLook(context: Context, private val style: Style, private val settings: 
 
     fun apply() {
         applyFilters(ICON_LAYERS + updatable.keys)
-        // Sign size (Settings > Sizes): scale every zoom stop of the icon size.
-        val k = settings.size(SizeItem.SIGNS, car) / 100.0
-        for ((id, sizes) in iconSizes + ("incidents" to INCIDENT_SIZES)) {
-            val scaled = JSONArray(sizes.toString())
-            // ["interpolate", ["linear"], ["zoom"], z1, s1, z2, s2, ...]: the sizes are every second item from 4.
-            var i = 4
-            while (i < scaled.length()) { scaled.put(i, scaled.getDouble(i) * k); i += 2 }
-            style.getLayerAs<SymbolLayer>(id)?.setProperties(
-                org.maplibre.android.style.layers.PropertyFactory.iconSize(Expression.Converter.convert(scaled.toString())))
-        }
+        shownSignSize = 0
+        applySignSize()
         // Street and place names in the chosen language; the other language when a name is missing.
         val names = Expression.Converter.convert(RoadInfo.nameOrder(settings.names).joinToString(",", """["coalesce",""", "]") { """["get","$it"]""" })
         for (id in NAME_LAYERS) style.getLayerAs<SymbolLayer>(id)?.setProperties(
@@ -282,6 +281,23 @@ class MapLook(context: Context, private val style: Style, private val settings: 
         style.getLayer("buildings-3d")?.setProperties(
             visibility(if (settings.buildings3d) Property.VISIBLE else Property.NONE))
         style.getLayer("buildings-flat")?.let { it.maxZoom = if (settings.buildings3d) 15f else 24f }
+    }
+
+    private var shownSignSize = 0
+
+    /** Sign size (Settings > Sizes): scales every zoom stop of the icon size. Only when it changed. */
+    fun applySignSize() {
+        val pct = settings.size(SizeItem.SIGNS, car)
+        if (pct == shownSignSize) return
+        shownSignSize = pct
+        for ((id, sizes) in iconSizes + ("incidents" to INCIDENT_SIZES)) {
+            val scaled = JSONArray(sizes.toString())
+            // ["interpolate", ["linear"], ["zoom"], z1, s1, z2, s2, ...]: the sizes are every second item from 4.
+            var i = 4
+            while (i < scaled.length()) { scaled.put(i, scaled.getDouble(i) * pct / 100.0); i += 2 }
+            style.getLayerAs<SymbolLayer>(id)?.setProperties(
+                org.maplibre.android.style.layers.PropertyFactory.iconSize(Expression.Converter.convert(scaled.toString())))
+        }
     }
 
     private var theme: MapTheme? = null
@@ -929,7 +945,7 @@ class SettingsPanel(
             text = if (car) "↺  Reset car sizes" else "↺  Reset phone sizes"
             textSize = 15f; setTextColor(0xFF8FB8FF.toInt())
             setPadding(dp(4f), dp(12f), 0, dp(4f))
-            setOnClickListener { settings.resetSizes(car); rows.forEach { it.refresh() }; onChange() }
+            setOnClickListener { settings.resetSizes(car); rows.forEach { it.refresh() } }
         })
     }
 
@@ -1072,7 +1088,9 @@ class SettingsPanel(
         val bar = SeekBar(context).apply { max = item.max - item.min }
         fun button(label: String) = TextView(context).apply {
             text = label; textSize = 18f; setTextColor(0xFFDDE1E6.toInt()); gravity = Gravity.CENTER
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF222A33.toInt()) }
+            // A 30 dp circle in a 44 dp touch area, so quick taps don't miss it.
+            background = android.graphics.drawable.InsetDrawable(
+                GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF222A33.toInt()) }, dp(7f))
         }
         val minus = button("−"); val plus = button("+")
 
@@ -1087,7 +1105,7 @@ class SettingsPanel(
         }
         fun set(v: Int) {
             val c = v.coerceIn(item.min, item.max)
-            settings.setSize(item, car, c); show(c); onChange()
+            settings.setSize(item, car, c); show(c)   // the maps listen for it (DriveView.sizeChanged)
         }
         show(settings.size(item, car))
         bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -1111,10 +1129,9 @@ class SettingsPanel(
             })
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(6f), 0, 0)
-                addView(minus, LinearLayout.LayoutParams(dp(30f), dp(30f)))
+                addView(minus, LinearLayout.LayoutParams(dp(44f), dp(44f)).apply { leftMargin = -dp(7f) })
                 addView(bar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(plus, LinearLayout.LayoutParams(dp(30f), dp(30f)))
+                addView(plus, LinearLayout.LayoutParams(dp(44f), dp(44f)).apply { rightMargin = -dp(7f) })
             })
         }
         return SizeRow(view) { show(settings.size(item, car)) }
