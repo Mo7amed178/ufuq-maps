@@ -93,6 +93,29 @@ class DriveHud(private val context: Context, private val root: FrameLayout, show
         addView(limitView, FrameLayout.LayoutParams(dp(44f), dp(44f), Gravity.TOP or Gravity.START))
     }
 
+    // ---------- speed limit about to drop ----------
+    private val nextLimit = SpeedLimitView(context)
+    private val nextLimitDistance = TextView(context).apply {
+        setTextColor(Color.WHITE); textSize = 20f; typeface = Typeface.DEFAULT_BOLD; maxLines = 1
+        setPadding(dp(9f), 0, 0, 0)
+    }
+    private val changeBg = GradientDrawable().apply { cornerRadius = dp(14f).toFloat(); setColor(0xF0161B22.toInt()) }
+    private val changeCard = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        background = changeBg
+        setPadding(dp(9f), dp(7f), dp(14f), dp(7f))
+        visibility = View.GONE
+        pivotX = 0f; pivotY = 0f
+        addView(nextLimit, LinearLayout.LayoutParams(dp(42f), dp(42f)))
+        addView(nextLimitDistance)
+    }
+    /** Red frame that fades in and out while you're faster than the limit coming up. */
+    private val changePulse = android.animation.ValueAnimator.ofInt(255, 70).apply {
+        duration = 600; repeatCount = android.animation.ValueAnimator.INFINITE; repeatMode = android.animation.ValueAnimator.REVERSE
+        addUpdateListener { changeBg.setStroke(dp(3f), Color.argb(it.animatedValue as Int, 0xE5, 0x39, 0x35)) }
+    }
+    private var changeTooFast: Boolean? = null
+
     // ---------- zoom buttons ----------
     private fun zoomButton(label: String) = TextView(context).apply {
         text = label; textSize = 26f; setTextColor(Color.WHITE)
@@ -144,6 +167,7 @@ class DriveHud(private val context: Context, private val root: FrameLayout, show
         // Placed just above the arrow, on the left (see placeSpeed); bottom-left until the arrow is known.
         root.addView(speedPanel, FrameLayout.LayoutParams(dp(110f), dp(110f), Gravity.BOTTOM or Gravity.START)
             .apply { leftMargin = dp(10f); bottomMargin = if (car) dp(6f) else dp(150f) })
+        root.addView(changeCard, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         if (showZoomButtons) root.addView(zoomColumn.apply {
             orientation = LinearLayout.VERTICAL
             addView(zoomIn, LinearLayout.LayoutParams(dp(50f), dp(50f)))
@@ -168,6 +192,7 @@ class DriveHud(private val context: Context, private val root: FrameLayout, show
         roadName.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placePivots(); placeRoadName() }
         speedPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placePivots(); placeCarSpeed() }
         bubble.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placePivots() }
+        changeCard.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeChangeCard() }
         setSpeed(null, null)
     }
 
@@ -201,6 +226,56 @@ class DriveHud(private val context: Context, private val root: FrameLayout, show
         limitView.visibility = if (limit == null) View.INVISIBLE else View.VISIBLE
     }
 
+    /** Card beside the gauge: the limit drops to [limit] in [distanceM]; [tooFast]: you're over it now. Null = no card. */
+    fun showLimitDrop(limit: Int?, distanceM: Double = 0.0, tooFast: Boolean = false) {
+        if (limit == null) {
+            if (changeCard.visibility != View.GONE) { changeCard.visibility = View.GONE; changePulse.cancel(); changeTooFast = null }
+            return
+        }
+        if (nextLimit.limit != limit) nextLimit.limit = limit
+        nextLimitDistance.text = formatDistance(distanceM)
+        if (changeTooFast != tooFast) {
+            changeTooFast = tooFast
+            changePulse.cancel()
+            if (!tooFast) changeBg.setStroke(dp(1f), 0x55FFFFFF)
+            else { changeBg.setStroke(dp(3f), SpeedGaugeView.RED); if (android.animation.ValueAnimator.areAnimatorsEnabled()) changePulse.start() }
+        }
+        // Shown by placeChangeCard() once it has its size, so it never flashes in the corner.
+        if (changeCard.visibility == View.GONE) changeCard.visibility = View.INVISIBLE
+        placeChangeCard()
+    }
+
+    /** The limit just changed: the sign on the gauge grows for a moment (from its corner, so it stays on the panel). */
+    fun limitChanged() {
+        limitView.animate().cancel()
+        limitView.pivotX = 0f; limitView.pivotY = 0f
+        limitView.animate().scaleX(1.45f).scaleY(1.45f).setStartDelay(0).setDuration(250).withEndAction {
+            limitView.animate().scaleX(1f).scaleY(1f).setStartDelay(1800).setDuration(300).start()
+        }.start()
+    }
+
+    /** Right of the gauge; above it where that would cover the marker or the road name (phone, split screen). */
+    private fun placeChangeCard() {
+        if (changeCard.visibility == View.GONE || changeCard.width == 0 || speedPanel.height == 0) return
+        val s = speedPanel.scaleX
+        changeCard.scaleX = s; changeCard.scaleY = s
+        val w = changeCard.width * s; val h = changeCard.height * s
+        val left = speedPanel.x
+        val bottom = speedPanel.y + speedPanel.height       // the panel grows up from its bottom-left corner
+        val x = left + speedPanel.width * s + dp(6f)
+        val y = bottom - dp(46f) * s - h / 2                 // level with the middle of the gauge
+        val name = RectF(roadName.x + roadName.width * (1 - roadName.scaleX) / 2, roadName.y,
+            roadName.x + roadName.width * (1 + roadName.scaleX) / 2, roadName.y + roadName.height * roadName.scaleX)
+        val beside = (arrowX < 0 || x + w < arrowX - arrowHalfPx - dp(8f)) &&
+            !(roadName.visibility == View.VISIBLE && RectF.intersects(name, RectF(x, y, x + w + dp(6f), y + h)))
+        changeCard.x = if (beside) x else left
+        changeCard.y = if (beside) y else (bottom - speedPanel.height * s - dp(6f) - h).coerceAtLeast(root.paddingTop + dp(4f).toFloat())
+        changeCard.visibility = View.VISIBLE
+    }
+
+    /** How high the marker is on screen, or null until it's known. */
+    val markerY: Float? get() = arrowY.takeIf { it >= 0 }
+
     /** Name of the road under the arrow; hidden when unknown. */
     fun setRoadName(name: String?) {
         if (name.isNullOrBlank()) { roadName.visibility = View.GONE; placeCarSpeed(); return }
@@ -214,6 +289,7 @@ class DriveHud(private val context: Context, private val root: FrameLayout, show
         arrowX = x; arrowY = y; this.arrowHalfPx = arrowHalfPx
         placeRoadName()
         placeSpeed()
+        placeChangeCard()
     }
 
     /** Speed gauge on the left, its bottom a little above the arrow, so it never covers the road name. */
@@ -286,6 +362,7 @@ class DriveHud(private val context: Context, private val root: FrameLayout, show
         placePivots()
         placeRoadName()
         placeCarSpeed()
+        placeChangeCard()
     }
 
     private fun placePivots() {
@@ -313,7 +390,7 @@ class DriveHud(private val context: Context, private val root: FrameLayout, show
         val out = ArrayList<RectF>()
         if (arrowX >= 0) out.add(RectF(arrowX - arrowHalfPx * 1.6f, arrowY - arrowHalfPx * 1.6f,
             arrowX + arrowHalfPx * 1.6f, arrowY + arrowHalfPx + dp(ROAD_NAME_GAP_DP) + dp(40f)))
-        for (v in listOf(roadName, bubble, speedPanel, sideBar, topCard, info))
+        for (v in listOf(roadName, bubble, speedPanel, changeCard, sideBar, topCard, info))
             if (v.visibility == View.VISIBLE && v.width > 0) {
                 val hit = android.graphics.Rect().also { v.getHitRect(it) }   // includes the size scaling
                 out.add(RectF(hit.left - dp(6f).toFloat(), hit.top - dp(6f).toFloat(), hit.right + dp(6f).toFloat(), hit.bottom + dp(6f).toFloat()))

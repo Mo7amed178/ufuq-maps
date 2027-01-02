@@ -139,7 +139,7 @@ object StreetsAhead {
     }
 
     /** Distance from [p] to segment a-b in metres, and where along it (0..1). */
-    private fun segDist(p: Point, a: Point, b: Point): Pair<Double, Double> {
+    internal fun segDist(p: Point, a: Point, b: Point): Pair<Double, Double> {
         val kx = 111_320.0 * cos(Math.toRadians(p.latitude())); val ky = 110_540.0
         val ax = (a.longitude() - p.longitude()) * kx; val ay = (a.latitude() - p.latitude()) * ky
         val bx = (b.longitude() - p.longitude()) * kx; val by = (b.latitude() - p.latitude()) * ky
@@ -149,7 +149,7 @@ object StreetsAhead {
         return hypot(ax + t * dx, ay + t * dy) to t
     }
 
-    private fun project(p: Point, a: Point, b: Point): Point {
+    internal fun project(p: Point, a: Point, b: Point): Point {
         val t = segDist(p, a, b).second
         return Point.fromLngLat(a.longitude() + (b.longitude() - a.longitude()) * t, a.latitude() + (b.latitude() - a.latitude()) * t)
     }

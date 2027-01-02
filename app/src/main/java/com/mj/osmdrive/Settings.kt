@@ -53,6 +53,10 @@ class Settings(context: Context) {
     var streetSigns: Boolean
         get() = prefs.getBoolean("street_signs", true)
         set(v) = prefs.edit().putBoolean("street_signs", v).apply()
+    /** The speed limit of your road changes ahead: a sign on the road, and a card by the gauge when it drops. */
+    var speedChanges: Boolean
+        get() = prefs.getBoolean("speed_changes", true)
+        set(v) = prefs.edit().putBoolean("speed_changes", v).apply()
     /** Car: small tiles for the fuel stations coming up on your road (10 km, 5 km, 1 km). */
     var fuelTiles: Boolean
         get() = prefs.getBoolean("fuel_tiles", true)
@@ -557,6 +561,7 @@ class SettingsPanel(
         card(
             row(null, "🏙️", "3D buildings", settings.buildings3d) { settings.buildings3d = it },
             row(null, "🔍", "Auto zoom by speed", settings.autoZoom) { settings.autoZoom = it },
+            row(null, "🔟", "Speed limit changes ahead", settings.speedChanges) { settings.speedChanges = it },
             row(null, "🪧", "Street signs ahead (car)", settings.streetSigns) { settings.streetSigns = it },
             row(null, "⛽", "Fuel stations ahead (car)", settings.fuelTiles) { settings.fuelTiles = it },
         )

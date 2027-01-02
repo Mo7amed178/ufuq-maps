@@ -37,7 +37,10 @@ class DriveView(
     /** Car: the map is drawn 1.5x bigger (CarSurface), but the overlay stays compact like the design. */
     private val hudContext: Context = if (!isCar) context else context.createConfigurationContext(
         android.content.res.Configuration(context.resources.configuration).apply { densityDpi = (densityDpi / 1.5f).toInt() })
-    /** Car: name plates on the next streets joining your road (added first, so the HUD stays on top). */
+    /** The next speed limit, standing on your road where it starts (first: everything else stays on top of it). */
+    private val speedPost = SpeedPost(hudContext, root)
+    private val speedChanges = SpeedChangeTracker()
+    /** Car: name plates on the next streets joining your road (added before the HUD, which stays on top). */
     private val streetSigns: StreetSigns? = if (isCar) StreetSigns(hudContext, root) else null
     private val fuelSigns: FuelSigns? = if (isCar) FuelSigns(hudContext, root) else null
     /** Car: small tiles for the fuel stations coming up on your road (10 km, 5 km, 1 km). */
@@ -163,6 +166,7 @@ class DriveView(
         incidents?.setEnabled(settings.incidentsOn)
         incidents?.draw()
         fuel?.setEnabled(settings.shows(HazardKind.FUEL))
+        if (!settings.speedChanges) { speedChanges.clear(); speedPost.set(null); hud.showLimitDrop(null) }
         if (!settings.fuelTiles) fuelTiles?.hide()   // off: gone right away, not at the next check
         look?.apply()
         applyTheme()
@@ -232,7 +236,10 @@ class DriveView(
         // Street signs stand on their corners, so they move with every frame of the map.
         if (streetSigns != null && !signsFollowMap) {
             signsFollowMap = true
-            m.addOnCameraMoveListener { streetSigns.place(m, hud.busyRects()); placeFuelSigns(m) }
+            m.addOnCameraMoveListener { placeSpeedPost(m); streetSigns.place(m, busyOnRoad()); placeFuelSigns(m) }
+        } else if (streetSigns == null && !signsFollowMap) {
+            signsFollowMap = true
+            m.addOnCameraMoveListener { placeSpeedPost(m) }
         }
         if (!arrowHudFollowsMap) {
             arrowHudFollowsMap = true
@@ -325,7 +332,7 @@ class DriveView(
         set(v) { field = v; updatePaused() }
     /** The app (or the car screen) is in front. */
     private var inFront = true
-    private fun updatePaused() { traffic?.paused = asleep; incidents?.paused = asleep || !inFront }
+    private fun updatePaused() { if (asleep) hud.showLimitDrop(null); traffic?.paused = asleep; incidents?.paused = asleep || !inFront }
 
     private fun onLocation(raw: Location) {
         val m = map ?: return
@@ -349,22 +356,43 @@ class DriveView(
         if (onRoad) moveMarker(m, loc, road, onScreen) else { path.reset(); markerAt = null; shownBearing = loc.bearing.toDouble(); m.locationComponent.forceLocationUpdate(loc) }
         camera?.onLocation(loc)
         showMarker(m)
+        val limit = RoadInfo.maxspeed(road)
+        updateSpeedChange(m, loc, road, onScreen, limit, kmh)
         streetSigns?.let { signs ->
             signs.set(if (settings.streetSigns) StreetsAhead.find(m, road, loc.latitude, loc.longitude, heading, onScreen = onScreen) else emptyList())
-            signs.place(m, hud.busyRects())
+            signs.place(m, busyOnRoad())
         }
         updateFuelSigns(loc, road, onScreen)
         look?.findRedLights()
         alerts?.onLocation(loc, RoadInfo.sameRoadLines(m, road, heading, onScreen))
         lastShown = loc
         placeArrowHud(m)
-        hud.setSpeed(kmh, RoadInfo.maxspeed(road))
+        hud.setSpeed(kmh, limit)
         // Half the arrow's height on screen: the road name goes a fixed gap below its bottom edge.
         // Measured on screen (tilted map): phone ~26 dp, car ~19 dp in the car's text size.
         hud.setRoadName(RoadInfo.name(road))
         LocationHub.roadName = RoadInfo.name(road)       // for "Add camera" on the black page
         updateTrafficAhead(loc)
     }
+
+    // ---------------- the speed limit changes ahead (Settings > Map) ----------------
+
+    private fun updateSpeedChange(m: MapLibreMap, loc: Location, road: org.maplibre.geojson.Feature?,
+                                  onScreen: List<org.maplibre.geojson.Feature>, limit: Int?, kmh: Int) {
+        if (!settings.speedChanges) return
+        val s = speedChanges.update(SpeedAhead.find(road, onScreen, loc.latitude, loc.longitude, heading),
+            limit, loc.latitude, loc.longitude, kmh, System.currentTimeMillis())
+        val c = s.change
+        hud.showLimitDrop(if (s.card) c?.to else null, c?.distanceM ?: 0.0, c != null && kmh > c.to)
+        if (s.arrived) hud.limitChanged()
+        speedPost.set(c)
+        placeSpeedPost(m)
+    }
+
+    /** While the map follows you, the sign goes once the marker reaches it. */
+    private fun placeSpeedPost(m: MapLibreMap) = speedPost.place(m, hud.busyRects(), if (following) hud.markerY else null)
+
+    private fun busyOnRoad() = hud.busyRects() + listOfNotNull(speedPost.shown)
 
     // ---------------- the marker: arrow or 3D shape (Settings > Your marker) ----------------
 
@@ -491,6 +519,7 @@ class DriveView(
         if (isCar) carOpen = false
         context.getSharedPreferences("drive", Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefsListener)
         if (listening) { LocationHub.remove(locationListener); listening = false }
+        hud.showLimitDrop(null)                          // its pulse would run on
         alerts?.stop(); marker?.stop(); camera?.stop(); traffic?.stop(); incidents?.stop(); fuel?.stop()
         aheadWorker.shutdown()
     }
@@ -506,6 +535,7 @@ class DriveView(
         hud.setSizes(settings.size(SizeItem.ALERT, isCar), settings.size(SizeItem.ROAD_NAME, isCar),
             settings.size(SizeItem.ROAD_NAME_HEIGHT, isCar), settings.size(SizeItem.SPEED, isCar))
         streetSigns?.setScale(settings.size(SizeItem.STREET_SIGNS, true))
+        speedPost.setScale(settings.size(SizeItem.SIGNS, isCar))
         fuelSigns?.setScale(settings.size(SizeItem.STREET_SIGNS, true))
         fuelTiles?.setScale(settings.size(SizeItem.STREET_SIGNS, true))
         val m = map ?: return
@@ -516,7 +546,8 @@ class DriveView(
         }
         showMarker(m)
         placeArrowHud(m)
-        streetSigns?.place(m, hud.busyRects())
+        placeSpeedPost(m)
+        streetSigns?.place(m, busyOnRoad())
         placeFuelSigns(m)
     }
 
@@ -549,7 +580,7 @@ class DriveView(
 
     private fun placeFuelSigns(m: MapLibreMap) {
         val signs = fuelSigns ?: return
-        signs.place(m, hud.busyRects() + (streetSigns?.shown ?: emptyList()))
+        signs.place(m, busyOnRoad() + (streetSigns?.shown ?: emptyList()))
         fuel?.hidePins(signs.shownIds)
     }
 
